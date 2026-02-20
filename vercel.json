@@ -6,6 +6,10 @@
     { "source": "/api/wiki/article/:id", "destination": "/api/wiki/article.js?id=:id" },
     { "source": "/api/wiki/packs", "destination": "/api/wiki/packs.js" },
     { "source": "/api/wiki/packs/:packId/download", "destination": "/api/wiki/packs.js?packId=:packId" },
+    { "source": "/api/download/node", "destination": "/api/download/node.js" },
+    { "source": "/api/install", "destination": "/api/install.js" },
+    { "source": "/install.sh", "destination": "/api/install.js" },
+    { "source": "/install", "destination": "/api/install.js" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

@@ -26,6 +26,48 @@
     --text2:   #c9d1d9;
     --mono:    'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Courier New', monospace;
   }
+  :root[data-theme="light"] {
+    --bg:      #ffffff;
+    --bg2:     #f6f8fa;
+    --bg3:     #eaeef2;
+    --bg4:     #d0d7de;
+    --border:  #d0d7de;
+    --border2: #8c959f;
+    --green:   #1a7f37;
+    --green2:  #2da44e;
+    --green3:  #d4edda;
+    --amber:   #9a6700;
+    --red:     #cf222e;
+    --red-bg:  #ffebe9;
+    --orange:  #bc4c00;
+    --yellow:  #9a6700;
+    --blue:    #0969da;
+    --dim:     #57606a;
+    --text:    #1f2328;
+    --text2:   #424a53;
+  }
+  @media (prefers-color-scheme: light) {
+    :root[data-theme="system"] {
+      --bg:      #ffffff;
+      --bg2:     #f6f8fa;
+      --bg3:     #eaeef2;
+      --bg4:     #d0d7de;
+      --border:  #d0d7de;
+      --border2: #8c959f;
+      --green:   #1a7f37;
+      --green2:  #2da44e;
+      --green3:  #d4edda;
+      --amber:   #9a6700;
+      --red:     #cf222e;
+      --red-bg:  #ffebe9;
+      --orange:  #bc4c00;
+      --yellow:  #9a6700;
+      --blue:    #0969da;
+      --dim:     #57606a;
+      --text:    #1f2328;
+      --text2:   #424a53;
+    }
+  }
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--mono); font-size: 13px; overflow: hidden; }
 
@@ -388,6 +430,8 @@
     <div id="net-status" class="online"><div class="dot"></div><span id="net-label">ONLINE</span></div>
     <div id="backend-status" title="Local backend server (node server.js)" style="font-size:10px;padding:3px 8px;border:1px solid var(--border2);border-radius:2px;cursor:default;color:var(--dim)">⬡ LOCAL: OFF</div>
     <div id="clock">--:--:--</div>
+    <button id="theme-btn" title="Toggle theme" style="background:none;border:1px solid var(--border2);color:var(--dim);font-family:var(--mono);font-size:10px;padding:3px 8px;cursor:pointer;border-radius:2px;margin-left:4px">🌙 DARK</button>
+    <a href="/api/download/node" id="download-node-btn" style="background:var(--green2);color:#fff;border:none;font-family:var(--mono);font-size:10px;padding:4px 10px;cursor:pointer;text-decoration:none;letter-spacing:1px;margin-left:4px">⬇ RUN YOUR OWN NODE</a>
   </div>
 
   <!-- MAIN: tree | viewer | panel -->
@@ -474,6 +518,15 @@
           <div><span style="color:var(--amber)">CB CH 9</span>   27.065 MHz</div>
           <div><span style="color:var(--amber)">GMRS</span>       462.675 MHz</div>
           <div><span style="color:var(--amber)">HAM 40m</span>    7.200–7.300 MHz</div>
+        </div>
+        <div class="section-hdr" style="margin-top:10px">DISCOVERY METHODS</div>
+        <div id="discovery-methods" style="font-size:10px;line-height:2">
+          <div class="peer-item"><div class="peer-dot" id="dm-bc"></div> BroadcastChannel (same device)</div>
+          <div class="peer-item"><div class="peer-dot" id="dm-trystero" style="background:var(--dim)"></div> Trystero/BitTorrent (global)</div>
+          <div class="peer-item"><div class="peer-dot" id="dm-peerjs" style="background:var(--dim)"></div> PeerJS WebRTC</div>
+          <div class="peer-item"><div class="peer-dot" id="dm-ws" style="background:var(--dim)"></div> WebSocket (local server)</div>
+          <div class="peer-item"><div class="peer-dot" id="dm-mdns" style="background:var(--dim)"></div> mDNS/Bonjour (LAN only)</div>
+          <div class="peer-item"><div class="peer-dot" id="dm-bt" style="background:var(--dim)"></div> Bluetooth (local server)</div>
         </div>
       </div>
 
@@ -623,6 +676,8 @@
           OFFLINE PACKS — <span id="wiki-pack-note" style="color:var(--blue)">connect local backend to download</span>
         </div>
         <div id="wiki-packs-list" style="border-bottom:1px solid var(--border)"></div>
+        <div style="padding:5px 8px;font-size:9px;letter-spacing:1px;color:var(--dim);border-bottom:1px solid var(--border);border-top:1px solid var(--border);background:var(--bg2)">KIWIX OFFLINE PACKS — full ZIM file downloads</div>
+        <div id="kiwix-packs-list" style="font-size:10px;overflow-y:auto;max-height:300px;border-bottom:1px solid var(--border)"></div>
         <div style="padding:5px 8px;font-size:9px;letter-spacing:1px;color:var(--dim);border-bottom:1px solid var(--border)">CACHED ARTICLES (<span id="wiki-cached-count">0</span>)</div>
         <div id="wiki-results" style="overflow-y:auto;flex:1;font-size:10px;padding:4px 0"></div>
       </div>
@@ -694,6 +749,7 @@
 
 <div id="toast"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/trystero@0.21.0/torrent.min.js"></script>
 <script>
 // ═══════════════════════════════════════════════════════════════════
 // RESILIENT v2 — Offline Knowledge Vault
@@ -708,6 +764,70 @@ const DEVICE_ID   = 'DEV-' + (localStorage.getItem('resilient_device_id') || (()
   localStorage.setItem('resilient_device_id', id);
   return id;
 })());
+
+// ─── THEME ────────────────────────────────────────────────────────
+const THEMES = ['dark','light','system'];
+const THEME_LABELS = { dark: '🌙 DARK', light: '☀️ LIGHT', system: '🖥 SYS' };
+let themeIdx = THEMES.indexOf(localStorage.getItem('theme') || 'dark');
+if (themeIdx < 0) themeIdx = 0;
+function applyTheme() {
+  const t = THEMES[themeIdx];
+  document.documentElement.setAttribute('data-theme', t);
+  const btn = document.getElementById('theme-btn');
+  if (btn) btn.textContent = THEME_LABELS[t];
+  localStorage.setItem('theme', t);
+}
+applyTheme();
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('theme-btn').addEventListener('click', () => {
+    themeIdx = (themeIdx + 1) % THEMES.length;
+    applyTheme();
+  });
+});
+
+// ─── KIWIX PACKS ──────────────────────────────────────────────────
+const KIWIX_PACKS = [
+  // Wikipedia
+  { id: 'wp-simple', name: 'Wikipedia Simple English', url: 'https://download.kiwix.org/zim/wikipedia/', filename: 'wikipedia_en_simple_all_nopic', size: '~900MB', desc: 'Simple English Wikipedia — all articles, no images. Best offline starting point.', tags: ['wikipedia', 'all'], category: 'Wikipedia' },
+  { id: 'wp-medicine', name: 'WikiMed Medical Encyclopedia', url: 'https://download.kiwix.org/zim/wikipedia/', filename: 'wikipedia_en_medicine_nopic', size: '~200MB', desc: 'Medical content from Wikipedia. First aid, diseases, treatments.', tags: ['medical'], category: 'Wikipedia' },
+  { id: 'wp-all-mini', name: 'Wikipedia English Mini', url: 'https://download.kiwix.org/zim/wikipedia/', filename: 'wikipedia_en_all_mini', size: '~9GB', desc: 'All of English Wikipedia, no images. Full reference.', tags: ['wikipedia', 'all'], category: 'Wikipedia' },
+  // Wikibooks
+  { id: 'wb-en', name: 'Wikibooks English', url: 'https://download.kiwix.org/zim/wikibooks/', filename: 'wikibooks_en_all_nopic', size: '~400MB', desc: 'Free textbooks and manuals on survival, cooking, first aid, and more.', tags: ['books', 'manuals'], category: 'Wikibooks' },
+  // Wikivoyage
+  { id: 'wv-en', name: 'Wikivoyage English', url: 'https://download.kiwix.org/zim/wikivoyage/', filename: 'wikivoyage_en_all_nopic', size: '~600MB', desc: 'Geographic and travel reference — useful for navigation and regional knowledge.', tags: ['geography', 'navigation'], category: 'Wikivoyage' },
+  // Wikiversity
+  { id: 'wuni-en', name: 'Wikiversity English', url: 'https://download.kiwix.org/zim/wikiversity/', filename: 'wikiversity_en_all_nopic', size: '~700MB', desc: 'Learning materials across all disciplines.', tags: ['education'], category: 'Wikiversity' },
+  // Stack Exchange
+  { id: 'se-outdoors', name: 'Stack Exchange: Outdoors', url: 'https://download.kiwix.org/zim/stack_exchange/', filename: 'outdoors.stackexchange.com_en_all_nopic', size: '~50MB', desc: 'Expert Q&A on hiking, survival, camping, wilderness skills.', tags: ['survival', 'outdoors'], category: 'Stack Exchange' },
+  { id: 'se-medical', name: 'Stack Exchange: Medical Sciences', url: 'https://download.kiwix.org/zim/stack_exchange/', filename: 'medicalsciences.stackexchange.com_en_all_nopic', size: '~20MB', desc: 'Medical Q&A from professionals.', tags: ['medical'], category: 'Stack Exchange' },
+  { id: 'se-ham', name: 'Stack Exchange: Amateur Radio', url: 'https://download.kiwix.org/zim/stack_exchange/', filename: 'ham.stackexchange.com_en_all_nopic', size: '~30MB', desc: 'Amateur radio Q&A — frequencies, equipment, emergency comms.', tags: ['radio', 'comms'], category: 'Stack Exchange' },
+];
+
+function renderKiwixPacks(filter) {
+  filter = filter || '';
+  const el = document.getElementById('kiwix-packs-list');
+  if (!el) return;
+  const q = filter.toLowerCase();
+  const filtered = KIWIX_PACKS.filter(p => !q || p.name.toLowerCase().includes(q) || p.desc.toLowerCase().includes(q) || p.tags.some(t => t.includes(q)));
+  const grouped = {};
+  filtered.forEach(p => { if (!grouped[p.category]) grouped[p.category] = []; grouped[p.category].push(p); });
+  let html = '';
+  Object.keys(grouped).sort().forEach(cat => {
+    html += `<div style="padding:4px 8px;font-size:9px;letter-spacing:2px;color:var(--dim);background:var(--bg3);border-bottom:1px solid var(--border)">${cat.toUpperCase()}</div>`;
+    grouped[cat].forEach(p => {
+      html += `<div style="padding:6px 8px;border-bottom:1px solid var(--border)">
+        <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px">
+          <span style="color:var(--text);font-size:10px;font-weight:bold;flex:1">${p.name}</span>
+          <span style="font-size:9px;color:var(--amber);border:1px solid var(--border2);padding:1px 4px">${p.size}</span>
+        </div>
+        <div style="color:var(--dim);font-size:9px;margin-bottom:4px">${p.desc}</div>
+        <a href="https://download.kiwix.org/zim/" target="_blank" style="font-size:9px;color:var(--blue);text-decoration:none;border:1px solid var(--border2);padding:2px 6px;display:inline-block">⬇ BROWSE DOWNLOADS</a>
+        ${backendConnected ? '<span style="font-size:9px;color:var(--dim);margin-left:6px">Place .zim in ~/.resilient/zim/</span>' : ''}
+      </div>`;
+    });
+  });
+  el.innerHTML = html || '<div style="padding:12px;color:var(--dim);font-size:10px">No packs match</div>';
+}
 
 // ─── DEFAULT KNOWLEDGE BASE ───────────────────────────────────────
 const DEFAULT_ENTRIES = [
@@ -1522,7 +1642,7 @@ function switchTab(tab) {
   });
   if (tab === 'qr') updateQrSelect();
   if (tab === 'catalog') renderCatalog(document.getElementById('catalog-search')?.value || '');
-  if (tab === 'wiki') { loadWikiCached(); if (backendConnected) loadWikiPacks(); }
+  if (tab === 'wiki') { loadWikiCached(); if (backendConnected) loadWikiPacks(); renderKiwixPacks(); }
 }
 
 // ─── QR CODE ─────────────────────────────────────────────────────
@@ -1870,6 +1990,8 @@ function setupWebSocket(url) {
     ws.onopen = () => {
       backendWs = ws;
       addLogLine('Local backend WS connected', 'ok');
+      const dmWs = document.getElementById('dm-ws');
+      if (dmWs) dmWs.style.background = 'var(--green)';
       fetch(`${BACKEND_URL}/api/vault/sync`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ entries: state.entries })
@@ -2056,6 +2178,8 @@ let bc = null;
 function initBroadcastChannel() {
   try {
     bc = new BroadcastChannel(BC_CHANNEL);
+    const dmBc = document.getElementById('dm-bc');
+    if (dmBc) dmBc.style.background = 'var(--green)';
     bc.onmessage = (evt) => {
       const msg = evt.data;
       if (!msg || msg.from === DEVICE_ID) return;
@@ -2400,6 +2524,48 @@ document.addEventListener('keydown', e => {
   if (e.key === 'f' && e.ctrlKey) { e.preventDefault(); document.getElementById('search').focus(); }
 });
 
+// ─── TRYSTERO P2P (BitTorrent signaling — zero server) ───────────
+let trysteroRoom = null;
+let sendVaultFn = null;
+let getVaultFn = null;
+
+function initTrystero() {
+  try {
+    if (typeof trystero === 'undefined') { addLogLine('[P2P] Trystero not loaded', 'warn'); return; }
+    trysteroRoom = trystero.joinRoom(
+      { appId: 'henry-resilient-v5' },
+      'resilient-mesh'
+    );
+    [sendVaultFn, getVaultFn] = trysteroRoom.makeAction('vault');
+    trysteroRoom.onPeerJoin(peerId => {
+      addLogLine(`[Trystero/BT] Peer joined: ${peerId.slice(0,8)}`, 'ok');
+      state.peers.add('trystero:' + peerId.slice(0,8));
+      updatePeerList();
+      if (sendVaultFn) sendVaultFn(state.entries, peerId);
+      const dot = document.getElementById('dm-trystero');
+      if (dot) dot.style.background = 'var(--green)';
+    });
+    trysteroRoom.onPeerLeave(peerId => {
+      state.peers.delete('trystero:' + peerId.slice(0,8));
+      updatePeerList();
+      addLogLine(`[Trystero/BT] Peer left: ${peerId.slice(0,8)}`, 'warn');
+    });
+    getVaultFn((entries, peerId) => {
+      if (!entries?.length) return;
+      const result = mergeEntries(entries, 'trystero:' + peerId.slice(0,8));
+      if (result.added + result.updated > 0) {
+        addLogLine(`[Trystero] Merged ${result.added + result.updated} entries from ${peerId.slice(0,8)}`, 'ok');
+        showToast(`✓ Synced via Trystero: +${result.added} new`);
+      }
+    });
+    const dot = document.getElementById('dm-trystero');
+    if (dot) dot.style.background = 'var(--amber)'; // amber = connected, waiting for peers
+    addLogLine('[Trystero/BitTorrent] P2P mesh active — global discovery enabled', 'ok');
+  } catch(e) {
+    addLogLine('[Trystero] Failed: ' + e.message, 'warn');
+  }
+}
+
 // ─── INIT ─────────────────────────────────────────────────────────
 (function init() {
   const saved = loadVault();
@@ -2413,6 +2579,7 @@ document.addEventListener('keydown', e => {
   setInterval(updateClock, 1000);
   initDropZone();
   initBroadcastChannel();
+  setTimeout(initTrystero, 2000);
 
   // QR placeholder
   const canvas = document.getElementById('qr-canvas');
