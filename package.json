@@ -12,11 +12,11 @@
     "express": "^4.18.2",
     "ws": "^8.16.0",
     "bonjour-service": "^1.2.1",
-    "better-sqlite3": "^9.4.3",
     "node-fetch": "^2.7.0",
     "archiver": "^6.0.1"
   },
   "optionalDependencies": {
+    "better-sqlite3": "^9.4.3",
     "@abandonware/noble": "^1.9.2-15"
   },
   "engines": {
