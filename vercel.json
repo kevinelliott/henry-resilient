@@ -1,3 +1,11 @@
 {
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "version": 2,
+  "rewrites": [
+    { "source": "/api/vault", "destination": "/api/vault.js" },
+    { "source": "/api/wiki/search", "destination": "/api/wiki/search.js" },
+    { "source": "/api/wiki/article/:id", "destination": "/api/wiki/article.js?id=:id" },
+    { "source": "/api/wiki/packs", "destination": "/api/wiki/packs.js" },
+    { "source": "/api/wiki/packs/:packId/download", "destination": "/api/wiki/packs.js?packId=:packId" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
 }

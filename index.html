@@ -1813,47 +1813,74 @@ function renderCatalog(filter = '') {
   list.innerHTML = html || '<div style="color:var(--dim);padding:16px;font-size:10px">No matches</div>';
 }
 
-// ─── BACKEND CONNECTION (localhost:7734) ──────────────────────────
-const BACKEND_URL = 'http://localhost:7734';
+// ─── BACKEND CONNECTION ──────────────────────────────────────────
+let BACKEND_URL = 'http://localhost:7734';
 let backendWs = null;
 let backendConnected = false;
+let cloudMode = false;
 
-function updateBackendStatus(connected) {
+function updateBackendStatus(connected, type = 'LOCAL') {
   backendConnected = connected;
   const el = document.getElementById('backend-status');
   if (!el) return;
   if (connected) {
     el.style.color = 'var(--green)';
     el.style.borderColor = 'var(--green2)';
-    el.textContent = '⬡ LOCAL: ON';
+    el.textContent = `⬡ ${type}: ON`;
   } else {
     el.style.color = 'var(--dim)';
     el.style.borderColor = 'var(--border2)';
-    el.textContent = '⬡ LOCAL: OFF';
+    el.textContent = '⬡ BACKEND: OFF';
   }
 }
 
-function connectBackend() {
+async function connectBackend() {
+  // Try local first
   try {
-    const ws = new WebSocket('ws://localhost:7734');
+    const res = await fetch('http://localhost:7734/api/status', { signal: AbortSignal.timeout(1000) });
+    if (res.ok) {
+      BACKEND_URL = 'http://localhost:7734';
+      setupWebSocket('ws://localhost:7734');
+      updateBackendStatus(true, 'LOCAL');
+      return;
+    }
+  } catch (e) {}
+
+  // Try cloud (Vercel API routes)
+  try {
+    const res = await fetch('/api/vault', { signal: AbortSignal.timeout(2000) });
+    if (res.ok) {
+      BACKEND_URL = ''; // Use relative paths
+      cloudMode = true;
+      updateBackendStatus(true, 'CLOUD');
+      addLogLine('Cloud backend connected (Vercel)', 'ok');
+      loadWikiPacks();
+      loadWikiCached();
+      return;
+    }
+  } catch (e) {}
+
+  updateBackendStatus(false);
+  setTimeout(connectBackend, 10000);
+}
+
+function setupWebSocket(url) {
+  try {
+    const ws = new WebSocket(url);
     ws.onopen = () => {
       backendWs = ws;
-      updateBackendStatus(true);
-      addLogLine('Backend server connected', 'ok');
-      // Sync our vault to backend
+      addLogLine('Local backend WS connected', 'ok');
       fetch(`${BACKEND_URL}/api/vault/sync`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ entries: state.entries })
       }).catch(() => {});
-      // Load wiki packs
       loadWikiPacks();
       loadWikiCached();
     };
     ws.onmessage = (evt) => {
       try {
         const msg = JSON.parse(evt.data);
-        if (msg.type === 'VAULT_SYNCED' && msg.source) {
-          // Backend synced with a peer — reload vault
+        if (msg.type === 'VAULT_SYNCED') {
           fetch(`${BACKEND_URL}/api/vault`).then(r => r.json()).then(d => {
             if (d.entries?.length) {
               const result = mergeEntries(d.entries, 'backend');
@@ -1868,8 +1895,7 @@ function connectBackend() {
           addLogLine(`Peer found (${msg.peer.method}): ${msg.peer.id}`, 'ok');
         }
         if (msg.type === 'PACK_PROGRESS') {
-          document.getElementById('wiki-status').textContent =
-            `Downloading ${msg.packId}: ${msg.done}/${msg.total}...`;
+          document.getElementById('wiki-status').textContent = `Downloading ${msg.packId}: ${msg.done}/${msg.total}...`;
         }
         if (msg.type === 'PACK_DONE') {
           document.getElementById('wiki-status').textContent = `✓ ${msg.name} downloaded`;
@@ -1877,9 +1903,8 @@ function connectBackend() {
         }
       } catch(e) {}
     };
-    ws.onclose = () => { backendWs = null; updateBackendStatus(false); setTimeout(connectBackend, 5000); };
-    ws.onerror = () => { ws.close(); };
-  } catch(e) { setTimeout(connectBackend, 5000); }
+    ws.onclose = () => { backendWs = null; if (!cloudMode) updateBackendStatus(false); };
+  } catch(e) {}
 }
 
 async function loadWikiPacks() {
@@ -1906,9 +1931,26 @@ async function loadWikiPacks() {
 
 async function downloadPack(packId) {
   try {
-    document.getElementById('wiki-status').textContent = `Starting download: ${packId}...`;
-    await fetch(`${BACKEND_URL}/api/wiki/packs/${packId}/download`, { method: 'POST' });
-  } catch(e) { document.getElementById('wiki-status').textContent = 'Backend offline — cannot download'; }
+    const statusEl = document.getElementById('wiki-status');
+    statusEl.textContent = `Starting download: ${packId}...`;
+    const res = await fetch(`${BACKEND_URL}/api/wiki/packs/${packId}/download`, { method: 'POST' });
+    const data = await res.json();
+    
+    if (cloudMode && data.articles) {
+      // Client-side sequential download for cloud mode to avoid Vercel timeouts
+      let done = 0;
+      for (const articleId of data.articles) {
+        statusEl.textContent = `Cloud Fetch: ${articleId} (${++done}/${data.articles.length})`;
+        await fetch(`${BACKEND_URL}/api/wiki/article/${articleId}`);
+      }
+      statusEl.textContent = `✓ Pack ${packId} complete`;
+      loadWikiCached();
+    } else if (data.ok) {
+      statusEl.textContent = data.message;
+    }
+  } catch(e) { 
+    document.getElementById('wiki-status').textContent = 'Download failed — check connection'; 
+  }
 }
 
 async function loadWikiCached() {
