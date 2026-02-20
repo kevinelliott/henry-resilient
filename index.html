@@ -1,0 +1,1997 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RESILIENT // Offline Knowledge Vault</title>
+<style>
+  :root {
+    --bg:      #0a0c0a;
+    --bg2:     #0e110e;
+    --bg3:     #141814;
+    --border:  #1e2e1e;
+    --border2: #2a3e2a;
+    --green:   #39ff14;
+    --green2:  #22bb00;
+    --green3:  #0e5200;
+    --amber:   #ffb300;
+    --red:     #ff4444;
+    --red-bg:  #3a0000;
+    --orange:  #ff8c00;
+    --yellow:  #ffd700;
+    --blue:    #00d4ff;
+    --dim:     #5a7050;
+    --text:    #d4d4d4;
+    --text2:   #9ab090;
+    --mono:    'Courier New', Courier, monospace;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--mono); font-size: 13px; overflow: hidden; }
+
+  /* SCANLINE OVERLAY */
+  body::after {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.04) 2px, rgba(0,0,0,0.04) 4px);
+    pointer-events: none; z-index: 9999;
+  }
+
+  /* LAYOUT */
+  #app { display: grid; grid-template-rows: 44px 1fr; height: 100vh; }
+  #main { display: grid; grid-template-columns: 260px 1fr 300px; overflow: hidden; }
+
+  /* HEADER */
+  #header {
+    background: var(--bg3); border-bottom: 2px solid var(--green3);
+    display: flex; align-items: center; gap: 14px; padding: 0 14px;
+  }
+  #header .logo { color: var(--green); font-size: 15px; font-weight: bold; letter-spacing: 4px; text-shadow: 0 0 10px var(--green); }
+  #header .tagline { color: var(--dim); font-size: 10px; letter-spacing: 1px; }
+  #net-status {
+    margin-left: auto; display: flex; align-items: center; gap: 6px;
+    font-size: 10px; padding: 3px 8px; border: 1px solid; border-radius: 2px;
+  }
+  #net-status.online  { color: var(--green); border-color: var(--green3); }
+  #net-status.offline { color: var(--red);   border-color: var(--red); animation: blink 1.2s step-end infinite; }
+  #net-status .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  @keyframes blink { 50% { opacity: 0.4; } }
+  #clock { color: var(--amber); font-size: 11px; margin-left: 8px; letter-spacing: 1px; }
+
+  /* ═══════════════════════════════════════════════════
+     FILE TREE PANEL (LEFT)
+  ═══════════════════════════════════════════════════ */
+  #tree-panel {
+    background: var(--bg2); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  #tree-header {
+    background: var(--bg3); border-bottom: 1px solid var(--border);
+    padding: 7px 10px; display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  }
+  #tree-header-label { color: var(--green); font-size: 11px; letter-spacing: 2px; flex: 1; }
+  #new-file-btn {
+    background: var(--green3); border: 1px solid var(--green2);
+    color: var(--green); font-family: var(--mono); font-size: 10px;
+    padding: 3px 8px; cursor: pointer; letter-spacing: 1px; flex-shrink: 0;
+  }
+  #new-file-btn:hover { background: var(--green); color: var(--bg); }
+
+  #search-wrap { padding: 6px 8px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  #search {
+    width: 100%; background: var(--bg); border: 1px solid var(--border);
+    color: var(--text); font-family: var(--mono); font-size: 11px;
+    padding: 5px 7px; outline: none;
+  }
+  #search:focus { border-color: var(--green3); }
+  #search::placeholder { color: var(--dim); }
+
+  #file-tree { flex: 1; overflow-y: auto; padding: 6px 0; }
+  #file-tree::-webkit-scrollbar { width: 4px; }
+  #file-tree::-webkit-scrollbar-track { background: var(--bg2); }
+  #file-tree::-webkit-scrollbar-thumb { background: var(--border2); }
+
+  .tree-dir {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 4px; margin-bottom: 2px;
+  }
+  .tree-dir-header {
+    display: flex; align-items: center; gap: 0;
+    padding: 5px 8px; cursor: pointer; user-select: none;
+    color: var(--text2); font-size: 11px; letter-spacing: 1px;
+  }
+  .tree-dir-header:hover { color: var(--green); }
+  .tree-dir-header .dir-toggle { color: var(--dim); margin-right: 4px; font-size: 10px; }
+  .tree-dir-header .dir-icon { margin-right: 5px; }
+  .tree-dir-header .dir-count { margin-left: auto; color: var(--dim); font-size: 10px; }
+  .tree-dir-header .dir-name { font-weight: bold; }
+  .tree-dir.collapsed .tree-dir-files { display: none; }
+
+  .tree-dir-files { padding: 0; }
+  .tree-file {
+    display: flex; align-items: center; gap: 0;
+    padding: 4px 8px 4px 20px; cursor: pointer; font-size: 11px;
+    color: var(--text); transition: background 0.1s;
+    border-left: 2px solid transparent;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .tree-file:hover { background: var(--bg3); color: #f0f0f0; }
+  .tree-file.active { background: var(--bg3); border-left-color: var(--green); color: #ffffff; }
+  .tree-file .tf-prefix { color: var(--dim); margin-right: 4px; flex-shrink: 0; }
+  .tree-file .tf-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .tree-file .tf-badge { flex-shrink: 0; font-size: 8px; padding: 1px 4px; margin-left: 4px; font-weight: bold; border-radius: 1px; }
+  .tf-badge.CRITICAL { background: var(--red); color: #fff; }
+  .tf-badge.HIGH     { background: var(--orange); color: #fff; }
+  .tf-badge.MEDIUM   { background: var(--yellow); color: #222; }
+
+  #tree-footer {
+    border-top: 1px solid var(--border); padding: 7px 10px; flex-shrink: 0;
+    font-size: 10px; color: var(--dim); line-height: 1.8;
+  }
+  #tree-footer span { color: var(--text2); }
+
+  /* ═══════════════════════════════════════════════════
+     FILE VIEWER (CENTER)
+  ═══════════════════════════════════════════════════ */
+  #file-viewer {
+    display: flex; flex-direction: column; overflow: hidden; background: var(--bg);
+  }
+  #viewer-topbar {
+    background: var(--bg3); border-bottom: 1px solid var(--border);
+    padding: 8px 14px; display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+  }
+  #viewer-path { color: var(--dim); font-size: 11px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #viewer-path .path-cat { color: var(--text2); }
+  #viewer-path .path-sep { color: var(--dim); margin: 0 4px; }
+  #viewer-path .path-file { color: #f0f0f0; }
+  #viewer-priority-badge {
+    font-size: 10px; font-weight: bold; padding: 2px 8px; flex-shrink: 0; border-radius: 1px;
+  }
+  #viewer-priority-badge.CRITICAL { background: var(--red);    color: #ffffff; }
+  #viewer-priority-badge.HIGH     { background: var(--orange);  color: #ffffff; }
+  #viewer-priority-badge.MEDIUM   { background: var(--yellow);  color: #222222; }
+  #viewer-priority-badge.NONE     { display: none; }
+  .viewer-action-btn {
+    background: none; border: 1px solid var(--border2); color: var(--dim);
+    font-family: var(--mono); font-size: 10px; padding: 3px 8px; cursor: pointer;
+    letter-spacing: 1px; flex-shrink: 0;
+  }
+  .viewer-action-btn:hover { border-color: var(--green3); color: var(--green); }
+  .viewer-action-btn.danger:hover { border-color: var(--red); color: var(--red); }
+
+  #viewer-meta {
+    background: var(--bg2); border-bottom: 1px solid var(--border);
+    padding: 6px 14px; display: flex; align-items: center; gap: 12px;
+    flex-shrink: 0; flex-wrap: wrap;
+  }
+  .meta-chip {
+    font-size: 10px; color: var(--dim); border: 1px solid var(--border);
+    padding: 1px 6px; background: var(--bg3);
+  }
+  .meta-chip.cat { color: var(--text2); border-color: var(--border2); }
+
+  #viewer-content {
+    flex: 1; overflow-y: auto; padding: 20px 24px;
+    font-size: 13px; line-height: 1.9; color: var(--text);
+    white-space: pre-wrap; word-break: break-word;
+  }
+  #viewer-content::-webkit-scrollbar { width: 4px; }
+  #viewer-content::-webkit-scrollbar-track { background: var(--bg); }
+  #viewer-content::-webkit-scrollbar-thumb { background: var(--border2); }
+  #viewer-content h1, #viewer-content h2, #viewer-content h3 {
+    color: #f0f0f0; font-size: 13px; margin-bottom: 4px;
+  }
+
+  /* Empty viewer state */
+  #viewer-empty {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    color: var(--dim); gap: 10px;
+  }
+  #viewer-empty .ve-icon { font-size: 36px; }
+  #viewer-empty .ve-msg { font-size: 12px; letter-spacing: 1px; }
+  #viewer-empty .ve-hint { font-size: 10px; color: var(--green3); }
+
+  /* Search result highlight */
+  .tree-no-results {
+    color: var(--dim); font-size: 11px; padding: 16px 14px;
+  }
+
+  /* STATS BAR */
+  #stats-bar {
+    background: var(--bg3); border-top: 1px solid var(--border);
+    padding: 4px 14px; display: flex; gap: 16px; flex-shrink: 0;
+    font-size: 10px; color: var(--dim); letter-spacing: 1px;
+  }
+  #stats-bar .s-label { color: var(--dim); }
+  #stats-bar .s-val   { color: var(--text2); margin-left: 4px; }
+  .s-crit { color: var(--red) !important; }
+  .s-high { color: var(--orange) !important; }
+  .s-med  { color: var(--yellow) !important; }
+
+  /* ═══════════════════════════════════════════════════
+     RIGHT PANEL
+  ═══════════════════════════════════════════════════ */
+  #panel { background: var(--bg2); border-left: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
+  #panel-tabs { display: flex; border-bottom: 1px solid var(--border); flex-shrink: 0; background: var(--bg3); }
+  .p-tab {
+    flex: 1; text-align: center; padding: 8px 2px; font-size: 9px;
+    letter-spacing: 1px; color: var(--dim); cursor: pointer;
+    border-bottom: 2px solid transparent; transition: all 0.15s;
+  }
+  .p-tab:hover { color: var(--text2); }
+  .p-tab.active { color: var(--green); border-bottom-color: var(--green); }
+  .panel-body { flex: 1; overflow-y: auto; padding: 10px; }
+  .panel-body::-webkit-scrollbar { width: 3px; }
+  .panel-body::-webkit-scrollbar-track { background: var(--bg2); }
+  .panel-body::-webkit-scrollbar-thumb { background: var(--border2); }
+
+  /* SECTION HEADERS */
+  .section-hdr {
+    color: var(--dim); font-size: 9px; letter-spacing: 2px;
+    padding: 8px 0 5px; border-bottom: 1px solid var(--border); margin-bottom: 8px;
+    text-transform: uppercase;
+  }
+
+  /* SYNC PANEL */
+  .sync-method {
+    background: var(--bg3); border: 1px solid var(--border);
+    padding: 8px 10px; margin-bottom: 6px;
+  }
+  .sync-method-header { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .sync-method-name { font-size: 11px; color: #f0f0f0; flex: 1; }
+  .sync-status { font-size: 9px; padding: 2px 5px; border: 1px solid; font-weight: bold; }
+  .sync-status.active { color: var(--green);  border-color: var(--green3); }
+  .sync-status.soon   { color: var(--amber);  border-color: #554400; }
+  .sync-status.ready  { color: var(--blue);   border-color: #004455; }
+  .sync-desc { color: var(--dim); font-size: 10px; line-height: 1.5; }
+
+  /* MESH SYNC SPECIFIC */
+  .mesh-action-row { display: flex; gap: 6px; margin-top: 6px; }
+  .mesh-btn {
+    flex: 1; background: var(--bg3); border: 1px solid var(--border2);
+    color: var(--text2); font-family: var(--mono); font-size: 10px;
+    padding: 5px 6px; cursor: pointer; text-align: center; letter-spacing: 1px;
+    transition: all 0.15s;
+  }
+  .mesh-btn:hover { border-color: var(--green3); color: var(--green); }
+  .mesh-btn.primary { border-color: var(--green3); color: var(--green); }
+  .mesh-textarea {
+    width: 100%; background: var(--bg); border: 1px solid var(--border2);
+    color: var(--text); font-family: var(--mono); font-size: 10px;
+    padding: 6px 8px; resize: vertical; min-height: 60px; outline: none;
+    margin-top: 4px;
+  }
+  .mesh-textarea:focus { border-color: var(--green3); }
+  .peer-list { font-size: 10px; color: var(--dim); line-height: 1.9; }
+  .peer-item { display: flex; align-items: center; gap: 8px; }
+  .peer-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
+  .peer-dot.self { background: var(--blue); }
+  .sync-event-log {
+    background: var(--bg); border: 1px solid var(--border);
+    padding: 6px 8px; font-size: 9px; color: var(--dim);
+    max-height: 120px; overflow-y: auto; line-height: 1.8;
+  }
+  .log-line.ok   { color: var(--green); }
+  .log-line.warn { color: var(--amber); }
+  .log-line.info { color: var(--text2); }
+  #auto-sync-toggle {
+    display: flex; align-items: center; gap: 8px; margin: 6px 0;
+    font-size: 10px; color: var(--text2);
+  }
+  .toggle-switch {
+    width: 32px; height: 16px; background: var(--border2); border: 1px solid var(--border2);
+    cursor: pointer; position: relative; flex-shrink: 0; transition: background 0.2s;
+  }
+  .toggle-switch.on { background: var(--green3); border-color: var(--green); }
+  .toggle-switch::after {
+    content: ''; position: absolute; width: 12px; height: 12px; top: 1px; left: 1px;
+    background: var(--dim); transition: all 0.2s;
+  }
+  .toggle-switch.on::after { left: 17px; background: var(--green); }
+
+  /* QR PANEL */
+  #qr-container { text-align: center; padding: 6px 0; }
+  #qr-canvas { border: 2px solid var(--green3); background: #fff; }
+  .qr-controls { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; }
+  .qr-select {
+    background: var(--bg3); border: 1px solid var(--border2); color: var(--text);
+    font-family: var(--mono); font-size: 10px; padding: 4px 6px; width: 100%;
+  }
+  #qr-beacon-status {
+    font-size: 10px; color: var(--dim); margin-top: 6px; text-align: center;
+  }
+  #qr-beacon-status.on { color: var(--green); }
+
+  /* TOPOLOGY */
+  #topology { padding: 8px 0; }
+  .topo-node { fill: var(--bg3); stroke: var(--green3); stroke-width: 1.5; }
+  .topo-node-label { fill: var(--green); font-family: 'Courier New', monospace; font-size: 9px; }
+  .topo-line { stroke: var(--green3); stroke-width: 1; stroke-dasharray: 4 3; }
+  .topo-line.active { stroke: var(--green); stroke-dasharray: none; }
+
+  /* I/O */
+  .io-btn {
+    display: block; width: 100%; background: var(--bg3); border: 1px solid var(--border2);
+    color: var(--text); font-family: var(--mono); font-size: 10px;
+    padding: 7px 10px; cursor: pointer; text-align: left; margin-bottom: 5px;
+    letter-spacing: 1px; transition: all 0.15s;
+  }
+  .io-btn:hover { border-color: var(--green3); color: var(--green); }
+  .io-btn .io-icon { margin-right: 8px; }
+  .io-info { color: var(--dim); font-size: 10px; line-height: 1.5; margin-bottom: 8px; }
+  #import-file { display: none; }
+
+  /* DRAG DROP ZONE */
+  #drop-zone {
+    border: 2px dashed var(--border2); padding: 14px 10px; text-align: center;
+    font-size: 10px; color: var(--dim); margin-bottom: 8px; transition: all 0.2s;
+    cursor: pointer;
+  }
+  #drop-zone.dragover { border-color: var(--green); color: var(--green); background: rgba(57,255,20,0.04); }
+
+  /* MODAL */
+  #modal-overlay {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85);
+    z-index: 100; align-items: center; justify-content: center;
+  }
+  #modal-overlay.open { display: flex; }
+  #modal {
+    background: var(--bg2); border: 1px solid var(--green3);
+    width: 580px; max-height: 82vh; display: flex; flex-direction: column;
+  }
+  #modal-header {
+    background: var(--bg3); padding: 10px 14px;
+    border-bottom: 1px solid var(--border); display: flex; align-items: center;
+  }
+  #modal-title { color: #f0f0f0; font-size: 12px; letter-spacing: 2px; flex: 1; }
+  #modal-close {
+    background: none; border: none; color: var(--dim); font-size: 16px;
+    cursor: pointer; font-family: var(--mono);
+  }
+  #modal-close:hover { color: var(--red); }
+  #modal-body { padding: 14px; overflow-y: auto; flex: 1; }
+  .form-row { margin-bottom: 10px; }
+  .form-label { color: var(--dim); font-size: 10px; letter-spacing: 1px; margin-bottom: 3px; }
+  .form-input, .form-select, .form-textarea {
+    width: 100%; background: var(--bg3); border: 1px solid var(--border2);
+    color: var(--text); font-family: var(--mono); font-size: 12px;
+    padding: 6px 9px; outline: none;
+  }
+  .form-input:focus, .form-select:focus, .form-textarea:focus { border-color: var(--green3); }
+  .form-textarea { min-height: 130px; resize: vertical; }
+  .form-select option { background: var(--bg3); }
+  .form-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+  .btn-primary {
+    background: var(--green3); border: 1px solid var(--green);
+    color: var(--green); font-family: var(--mono); font-size: 11px;
+    padding: 6px 16px; cursor: pointer; letter-spacing: 1px;
+  }
+  .btn-primary:hover { background: var(--green); color: var(--bg); }
+  .btn-cancel {
+    background: none; border: 1px solid var(--border2); color: var(--dim);
+    font-family: var(--mono); font-size: 11px; padding: 6px 16px; cursor: pointer;
+  }
+  .btn-cancel:hover { border-color: var(--red); color: var(--red); }
+
+  /* TOAST */
+  #toast {
+    position: fixed; bottom: 18px; right: 18px; background: var(--bg3);
+    border: 1px solid var(--green); color: var(--green); font-family: var(--mono);
+    font-size: 11px; padding: 7px 14px; z-index: 200; display: none;
+    animation: fadeup 0.3s ease;
+  }
+  @keyframes fadeup { from { opacity: 0; transform: translateY(8px); } }
+
+  /* SCROLLBAR UNIFORM */
+  * { scrollbar-width: thin; scrollbar-color: var(--border2) var(--bg2); }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- HEADER -->
+  <div id="header">
+    <div class="logo">⬛ RESILIENT</div>
+    <div class="tagline">OFFLINE KNOWLEDGE VAULT // v2.0.0</div>
+    <div id="net-status" class="online"><div class="dot"></div><span id="net-label">ONLINE</span></div>
+    <div id="clock">--:--:--</div>
+  </div>
+
+  <!-- MAIN: tree | viewer | panel -->
+  <div id="main">
+
+    <!-- FILE TREE (LEFT) -->
+    <div id="tree-panel">
+      <div id="tree-header">
+        <span id="tree-header-label">📁 VAULT://</span>
+        <button id="new-file-btn">+ NEW FILE</button>
+      </div>
+      <div id="search-wrap">
+        <input id="search" type="text" placeholder="▸ FILTER FILES..." autocomplete="off" />
+      </div>
+      <div id="file-tree"></div>
+      <div id="tree-footer">
+        STORAGE: <span id="storage-used">--</span><br>
+        FILES: <span id="storage-count">--</span><br>
+        LAST SAVE: <span id="last-sync">NEVER</span>
+      </div>
+    </div>
+
+    <!-- FILE VIEWER (CENTER) -->
+    <div id="file-viewer">
+      <div id="viewer-topbar">
+        <div id="viewer-path"><span style="color:var(--dim)">SELECT A FILE FROM THE TREE</span></div>
+        <div id="viewer-priority-badge" class="NONE">—</div>
+        <button class="viewer-action-btn" id="viewer-edit-btn" style="display:none">EDIT</button>
+        <button class="viewer-action-btn danger" id="viewer-del-btn" style="display:none">DEL</button>
+      </div>
+      <div id="viewer-meta" style="display:none"></div>
+      <div id="viewer-empty">
+        <div class="ve-icon">📂</div>
+        <div class="ve-msg">NO FILE SELECTED</div>
+        <div class="ve-hint">Click a file in the tree to open it</div>
+      </div>
+      <div id="viewer-content" style="display:none"></div>
+      <div id="stats-bar">
+        <span class="s-label">CRITICAL:</span><span class="s-val s-crit" id="s-crit">0</span>
+        <span class="s-label">HIGH:</span><span class="s-val s-high" id="s-high">0</span>
+        <span class="s-label">MEDIUM:</span><span class="s-val s-med" id="s-med">0</span>
+        <span class="s-label" style="margin-left:auto">TOTAL:</span><span class="s-val" id="s-total">0</span>
+      </div>
+    </div>
+
+    <!-- RIGHT PANEL -->
+    <div id="panel">
+      <div id="panel-tabs">
+        <div class="p-tab active" data-tab="network">NETWORK</div>
+        <div class="p-tab" data-tab="sync">SYNC</div>
+        <div class="p-tab" data-tab="qr">QR</div>
+        <div class="p-tab" data-tab="io">I/O</div>
+      </div>
+
+      <!-- NETWORK TAB -->
+      <div class="panel-body" id="tab-network">
+        <div class="section-hdr">MESH PEERS</div>
+        <div id="auto-sync-toggle">
+          <div class="toggle-switch" id="auto-sync-sw" title="Auto-merge on peer discovery"></div>
+          <span>AUTO-SYNC <span id="auto-sync-label" style="color:var(--dim)">OFF</span></span>
+        </div>
+        <div class="peer-list" id="peer-list">
+          <div class="peer-item"><div class="peer-dot self"></div><span id="self-peer-label">SELF (this tab)</span></div>
+        </div>
+        <div class="section-hdr" style="margin-top:10px">SYNC EVENT LOG</div>
+        <div class="sync-event-log" id="sync-log">
+          <div class="log-line info">// system initialized</div>
+        </div>
+        <div class="section-hdr" style="margin-top:10px">PEER CODE EXCHANGE</div>
+        <div class="io-info">Generate a base64 sync code, share with another device. Paste their code here to merge.</div>
+        <button class="mesh-btn primary" id="gen-peer-code-btn">GENERATE MY CODE</button>
+        <textarea class="mesh-textarea" id="peer-code-input" placeholder="// PASTE PEER CODE HERE..."></textarea>
+        <div class="mesh-action-row">
+          <button class="mesh-btn" id="apply-peer-code-btn">APPLY CODE</button>
+          <button class="mesh-btn" id="copy-peer-code-btn" style="display:none">COPY</button>
+        </div>
+        <div class="section-hdr" style="margin-top:10px">RADIO FREQUENCIES</div>
+        <div style="font-size:10px; line-height:2; color:var(--text2);">
+          <div><span style="color:var(--amber)">NOAA WX1</span> 162.400 MHz</div>
+          <div><span style="color:var(--amber)">HAM EMERG</span> 146.520 MHz</div>
+          <div><span style="color:var(--amber)">MARINE 16</span> 156.800 MHz</div>
+          <div><span style="color:var(--amber)">CB CH 9</span>   27.065 MHz</div>
+          <div><span style="color:var(--amber)">GMRS</span>       462.675 MHz</div>
+          <div><span style="color:var(--amber)">HAM 40m</span>    7.200–7.300 MHz</div>
+        </div>
+      </div>
+
+      <!-- SYNC/TOPOLOGY TAB -->
+      <div class="panel-body" id="tab-sync" style="display:none">
+        <div class="section-hdr">SYNC METHODS</div>
+        <div class="sync-method">
+          <div class="sync-method-header">
+            <span>📡</span>
+            <span class="sync-method-name">BroadcastChannel (Same Browser)</span>
+            <span class="sync-status active">ACTIVE</span>
+          </div>
+          <div class="sync-desc">Auto-syncs across all tabs in the same browser. Zero config, fully offline.</div>
+        </div>
+        <div class="sync-method">
+          <div class="sync-method-header">
+            <span>🔑</span>
+            <span class="sync-method-name">Peer Code (Cross-Device)</span>
+            <span class="sync-status active">ACTIVE</span>
+          </div>
+          <div class="sync-desc">Generate base64 vault diff. Share via any channel. Paste on other device to merge.</div>
+        </div>
+        <div class="sync-method">
+          <div class="sync-method-header">
+            <span>📂</span>
+            <span class="sync-method-name">Drag & Drop JSON</span>
+            <span class="sync-status active">ACTIVE</span>
+          </div>
+          <div class="sync-desc">Drag a vault .json file onto the I/O tab for instant merge. Air-gap safe.</div>
+        </div>
+        <div class="sync-method">
+          <div class="sync-method-header">
+            <span>⬛</span>
+            <span class="sync-method-name">QR BEACON</span>
+            <span class="sync-status active">ACTIVE</span>
+          </div>
+          <div class="sync-desc">Cycles QR every 30s with latest vault state. Scan from any camera device.</div>
+        </div>
+        <div class="sync-method">
+          <div class="sync-method-header">
+            <span>🔵</span>
+            <span class="sync-method-name">Bluetooth</span>
+            <span class="sync-status soon">COMING SOON</span>
+          </div>
+          <div class="sync-desc">Short-range direct sync. Works in RF-denied environments.</div>
+        </div>
+        <div class="sync-method">
+          <div class="sync-method-header">
+            <span>📻</span>
+            <span class="sync-method-name">Radio / LoRa</span>
+            <span class="sync-status soon">COMING SOON</span>
+          </div>
+          <div class="sync-desc">Long-range low-bandwidth mesh. LoRa 915MHz / APRS gateway bridging.</div>
+        </div>
+        <div class="section-hdr" style="margin-top:12px">TOPOLOGY</div>
+        <svg viewBox="0 0 240 260" xmlns="http://www.w3.org/2000/svg">
+          <rect x="80" y="8" width="80" height="26" rx="2" class="topo-node"/>
+          <text x="120" y="25" text-anchor="middle" class="topo-node-label">THIS DEVICE</text>
+          <rect x="0" y="70" width="70" height="26" rx="2" class="topo-node"/>
+          <text x="35" y="87" text-anchor="middle" class="topo-node-label">SAME TAB</text>
+          <rect x="85" y="70" width="70" height="26" rx="2" class="topo-node"/>
+          <text x="120" y="87" text-anchor="middle" class="topo-node-label">PEER CODE</text>
+          <rect x="170" y="70" width="70" height="26" rx="2" class="topo-node"/>
+          <text x="205" y="87" text-anchor="middle" class="topo-node-label">QR BEACON</text>
+          <line x1="120" y1="34" x2="35"  y2="70" class="topo-line active"/>
+          <line x1="120" y1="34" x2="120" y2="70" class="topo-line active"/>
+          <line x1="120" y1="34" x2="205" y2="70" class="topo-line active"/>
+          <rect x="75" y="145" width="90" height="26" rx="2" class="topo-node"/>
+          <text x="120" y="162" text-anchor="middle" class="topo-node-label">USB/FILE SNEAK</text>
+          <line x1="35"  y1="96" x2="100" y2="145" class="topo-line"/>
+          <line x1="120" y1="96" x2="120" y2="145" class="topo-line"/>
+          <line x1="205" y1="96" x2="140" y2="145" class="topo-line"/>
+          <text x="120" y="210" text-anchor="middle" style="fill:#3a5030; font-family:monospace; font-size:8px">NO INTERNET REQUIRED</text>
+        </svg>
+        <div style="font-size:10px; color:var(--dim); line-height:1.9; margin-top:4px;">
+          <div>━━ <span style="color:var(--green)">ACTIVE LINK</span></div>
+          <div>┄┄ <span>AVAILABLE LINK</span></div>
+        </div>
+        <div class="section-hdr" style="margin-top:12px">MORSE CODE</div>
+        <div style="font-size:10px; color:var(--text2); line-height:1.9; font-family:monospace;">
+          A ·−  B −···  C −·−·  D −··<br>
+          E ·    F ··−·  G −−·   H ····<br>
+          I ··   J ·−−−  K −·−   L ·−··<br>
+          M −−   N −·    O −−−   P ·−−·<br>
+          Q −−·− R ·−·   S ···   T −<br>
+          U ··−  V ···−  W ·−−   X −··−<br>
+          Y −·−− Z −−··<br><br>
+          SOS: ···−−−···<br>
+          MAYDAY: spoken 3× on Ch16
+        </div>
+      </div>
+
+      <!-- QR TAB -->
+      <div class="panel-body" id="tab-qr" style="display:none">
+        <div class="section-hdr">QR EXPORT</div>
+        <div class="io-info">Generate QR to transfer an entry or vault. No network required.</div>
+        <div class="form-row">
+          <div class="form-label">SELECT ENTRY</div>
+          <select class="qr-select" id="qr-entry-select">
+            <option value="all">— FULL VAULT BUNDLE —</option>
+          </select>
+        </div>
+        <div id="qr-container">
+          <canvas id="qr-canvas" width="200" height="200"></canvas>
+        </div>
+        <div class="qr-controls">
+          <button class="io-btn" id="gen-qr-btn"><span class="io-icon">⬛</span>GENERATE QR</button>
+          <button class="io-btn" id="save-qr-btn"><span class="io-icon">💾</span>SAVE QR IMAGE</button>
+        </div>
+        <div class="section-hdr" style="margin-top:10px">QR BEACON MODE</div>
+        <div class="io-info">Auto-cycles QR every 30s with latest vault state for continuous scanning.</div>
+        <button class="io-btn" id="beacon-toggle-btn"><span class="io-icon">📡</span>START BEACON</button>
+        <div id="qr-beacon-status">BEACON: OFF</div>
+        <div style="margin-top:8px; font-size:10px; color:var(--dim);">
+          QR capacity: ~2,953 bytes per code. Large entries show partial data.
+        </div>
+      </div>
+
+      <!-- I/O TAB -->
+      <div class="panel-body" id="tab-io" style="display:none">
+        <div class="section-hdr">EXPORT</div>
+        <div class="io-info">Save vault as JSON or self-contained HTML. Sneakernet safe.</div>
+        <button class="io-btn" id="export-btn"><span class="io-icon">📤</span>EXPORT VAULT (JSON)</button>
+        <button class="io-btn" id="export-html-btn"><span class="io-icon">📄</span>EXPORT SELF-CONTAINED HTML</button>
+        <div class="section-hdr" style="margin-top:12px">IMPORT / MERGE</div>
+        <div class="io-info">Drag &amp; drop or click to import a vault JSON. New entries merged; conflicts keep newest.</div>
+        <div id="drop-zone">
+          ⬇ DROP .JSON VAULT FILE HERE<br>
+          <span style="font-size:10px;color:var(--dim)">or click to browse</span>
+        </div>
+        <button class="io-btn" id="import-btn"><span class="io-icon">📥</span>IMPORT VAULT (JSON)</button>
+        <input type="file" id="import-file" accept=".json">
+        <div class="section-hdr" style="margin-top:12px">DANGER ZONE</div>
+        <button class="io-btn" id="reset-btn" style="border-color:#3a1010;color:var(--red)"><span class="io-icon">⚠</span>RESET TO FACTORY DATA</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ADD/EDIT MODAL -->
+<div id="modal-overlay">
+  <div id="modal">
+    <div id="modal-header">
+      <div id="modal-title">NEW FILE</div>
+      <button id="modal-close">✕</button>
+    </div>
+    <div id="modal-body">
+      <input type="hidden" id="edit-id">
+      <div class="form-row">
+        <div class="form-label">FILENAME (TITLE)</div>
+        <input class="form-input" id="f-title" placeholder="Entry title...">
+      </div>
+      <div class="form-row">
+        <div class="form-label">DIRECTORY (CATEGORY)</div>
+        <select class="form-select" id="f-cat">
+          <option value="medical">First Aid &amp; Medical</option>
+          <option value="food">Food &amp; Water</option>
+          <option value="shelter">Shelter &amp; Fire</option>
+          <option value="navigation">Navigation &amp; Comms</option>
+          <option value="security">Security &amp; Tools</option>
+          <option value="power">Power &amp; Infrastructure</option>
+          <option value="community">Community &amp; Governance</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <div class="form-label">PRIORITY LEVEL</div>
+        <select class="form-select" id="f-priority">
+          <option value="CRITICAL">CRITICAL</option>
+          <option value="HIGH">HIGH</option>
+          <option value="MEDIUM" selected>MEDIUM</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <div class="form-label">TAGS (comma separated)</div>
+        <input class="form-input" id="f-tags" placeholder="wound, field, emergency">
+      </div>
+      <div class="form-row">
+        <div class="form-label">CONTENT</div>
+        <textarea class="form-textarea" id="f-content" placeholder="Survival knowledge, procedures, reference data..."></textarea>
+      </div>
+      <div class="form-actions">
+        <button class="btn-cancel" id="modal-cancel">CANCEL</button>
+        <button class="btn-primary" id="modal-save">SAVE FILE</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════
+// RESILIENT v2 — Offline Knowledge Vault
+// File Explorer UX + Mesh Sync
+// ═══════════════════════════════════════════════════════════════════
+
+const STORAGE_KEY = 'resilient_vault_v1';
+const SYNC_KEY    = 'resilient_sync_meta';
+const BC_CHANNEL  = 'resilient_mesh';
+const DEVICE_ID   = 'DEV-' + (localStorage.getItem('resilient_device_id') || (() => {
+  const id = Math.random().toString(36).slice(2,8).toUpperCase();
+  localStorage.setItem('resilient_device_id', id);
+  return id;
+})());
+
+// ─── DEFAULT KNOWLEDGE BASE ───────────────────────────────────────
+const DEFAULT_ENTRIES = [
+  {
+    id: 'e001', cat: 'medical', priority: 'CRITICAL',
+    title: 'Tourniquet Application (Life-Threatening Bleed)',
+    tags: ['hemorrhage', 'tourniquet', 'limb', 'trauma'],
+    body: `TOURNIQUET APPLICATION — STOP LIFE-THREATENING BLEED
+
+WHEN TO USE: Bleeding that cannot be controlled with direct pressure; severed/partially severed limb; arterial bleeding (bright red, spurting).
+
+STEPS:
+1. Apply 2–3 inches ABOVE wound (never on joint)
+2. Route strap around limb, thread through buckle
+3. Pull as tight as possible, secure strap
+4. Twist windlass until bleeding stops completely
+5. Secure windlass so it cannot unwind
+6. Write time of application on patient's skin/forehead (T + time)
+7. DO NOT REMOVE — hospital personnel only
+
+IMPROVISED (CATS not available):
+• Fold cloth to 2" wide strip, never use rope/wire
+• Tie half knot, place stick/pen, tie full knot over stick
+• Twist until bleeding stops; secure stick
+
+NOTE: Tourniquet pain is normal. A tight tourniquet is the right tourniquet.
+TIME LIMIT: 2 hours max before tissue damage risk.`,
+    created: Date.now() - 900000
+  },
+  {
+    id: 'e002', cat: 'medical', priority: 'CRITICAL',
+    title: 'CPR / Chest Compressions (Adult)',
+    tags: ['cpr', 'cardiac', 'airway', 'resuscitation'],
+    body: `CPR — ADULT (No pulse, unresponsive)
+
+CHECK SCENE SAFETY → Call for help → Start CPR
+
+COMPRESSION-ONLY CPR (Hands-Only):
+1. Place heel of hand on CENTER of chest (lower half of sternum)
+2. Interlock fingers, keep arms STRAIGHT
+3. Push HARD and FAST: 2–2.4 inches deep
+4. Rate: 100–120 compressions/minute (beat of "Stayin' Alive")
+5. Allow FULL chest recoil between compressions
+6. Minimize interruptions (<10 sec)
+
+WITH RESCUE BREATHS (30:2):
+• 30 compressions → tilt head, lift chin → 2 breaths (1 sec each, visible chest rise)
+• Resume compressions immediately
+
+AED (if available):
+1. Power ON → follow voice prompts
+2. Attach pads (bare chest, dry)
+3. CLEAR patient → analyze → shock if advised
+4. Resume CPR immediately after shock
+
+STOP WHEN: Patient shows signs of life / AED advises / trained help arrives / exhaustion prevents safe CPR.`,
+    created: Date.now() - 800000
+  },
+  {
+    id: 'e003', cat: 'medical', priority: 'HIGH',
+    title: 'Wound Cleaning & Infection Prevention',
+    tags: ['wound', 'infection', 'field', 'antiseptic'],
+    body: `WOUND CARE — FIELD CONDITIONS
+
+PRIORITY: Infection kills in grid-down scenarios. Clean every wound.
+
+CLEANING:
+1. Stop bleeding with direct pressure (clean cloth, 10-15 min)
+2. Irrigate: flush with clean water under pressure (syringe ideal)
+   → Minimum 500ml for puncture wounds
+   → Saline solution (9g salt per 1L boiled water)
+3. Remove visible debris with tweezers (sterilized in flame, cooled)
+4. Apply antiseptic: iodine, alcohol, hydrogen peroxide (1× only — kills tissue on repeat use)
+5. Cover with clean dressing, change daily
+
+SIGNS OF INFECTION (monitor every 12h):
+• Increasing redness/warmth/swelling beyond wound edge
+• Pus or foul odor
+• Red streaks radiating from wound → EMERGENCY (sepsis risk)
+• Fever >38°C/100.4°F
+
+CLOSURE:
+• Do NOT close dirty/bite wounds — leave open and pack
+• Use closure strips for clean cuts <12h old
+• Sutures only for deep clean wounds with trained hands
+
+ANTIBIOTICS (if available):
+• Amoxicillin 500mg 3×/day × 7 days (general)
+• Doxycycline 100mg 2×/day for bites/animal wounds`,
+    created: Date.now() - 700000
+  },
+  {
+    id: 'e004', cat: 'food', priority: 'CRITICAL',
+    title: 'Water Purification Methods',
+    tags: ['water', 'purification', 'dehydration', 'survival'],
+    body: `WATER PURIFICATION — PRIORITY 1 SURVIVAL TASK
+
+SURVIVAL RULE: 3 days without water = death. Contaminated water = cholera, typhoid, dysentery.
+
+METHOD 1 — BOILING (Most Reliable):
+• Bring to rolling boil for 1 minute
+• At elevation >6,500ft (2,000m): boil 3 minutes
+• Let cool in covered container
+
+METHOD 2 — CHEMICAL TREATMENT:
+• Household bleach (5.25% sodium hypochlorite):
+  - Clear water: 8 drops/gallon, wait 30 min
+  - Cloudy water: 16 drops/gallon, wait 30 min
+  - Treated water should have slight chlorine smell
+• Iodine tablets: 1 tab/quart, wait 30 min (longer for cold/cloudy water)
+
+METHOD 3 — SOLAR DISINFECTION (SODIS):
+• Fill clear PET plastic bottle with water
+• Lay flat in direct sunlight for 6 hours (12h if cloudy)
+• Effective for pathogens, not chemical contamination
+
+METHOD 4 — IMPROVISED FILTER:
+Layer from top: grass/cloth → charcoal → sand → gravel → sand → output
+THEN BOIL — filtering removes sediment but not all pathogens
+
+COLLECTION PRIORITY:
+1. Rainwater (catch in clean container) — safest
+2. Moving spring water
+3. Running streams (uphill of habitation)
+4. Still ponds (last resort, always purify)
+
+AVOID: Water near industrial areas, farms (pesticides/nitrates not removed by boiling).`,
+    created: Date.now() - 600000
+  },
+  {
+    id: 'e005', cat: 'food', priority: 'HIGH',
+    title: 'Food Preservation & Storage',
+    tags: ['food', 'preservation', 'canning', 'storage', 'calories'],
+    body: `FOOD PRESERVATION — GRID-DOWN METHODS
+
+SALT CURING (Meat/Fish):
+• Dry cure: coat fully in non-iodized salt (1 cup per 5 lbs meat)
+• Pack in salt, cure 24h per inch of thickness in cool dark place
+• Rinse, air-dry until outside forms a pellicle (dry, tacky skin)
+• Hang in cool, dry, well-ventilated space — lasts months
+
+SMOKING:
+• Hot smoke: 165–185°F for 3–6 hours (cooks and preserves)
+• Cold smoke: <90°F for 12–24h (flavor + partial cure — still salt first)
+• Best woods: apple, cherry, hickory, oak. Never use pine/treated wood.
+
+FERMENTATION (Vegetables):
+• 2% salt brine (20g salt per 1L water — non-iodized)
+• Submerge vegetables completely, weight down
+• Cover with cloth, keep at 65–75°F
+• Ready in 3–7 days (sauerkraut, pickles). Lasts months in cool storage.
+
+DRYING/DEHYDRATION:
+• Slice thin (¼ inch), blanch vegetables, dry at 130–145°F
+• Sun-dry in dry climates: 2–3 days, covered with mesh (insects)
+• Dried food lasts 6–12 months in sealed containers
+
+CALORIE PRIORITIES (store these first):
+• White rice: 1,600 cal/lb, 25+ year shelf life
+• Hard red wheat: 1,500 cal/lb, 25+ years
+• Dried beans: 1,600 cal/lb, 8–10 years
+• Honey: indefinite shelf life, calories + antimicrobial
+• Salt: no expiry, essential for preservation + electrolytes`,
+    created: Date.now() - 500000
+  },
+  {
+    id: 'e006', cat: 'shelter', priority: 'CRITICAL',
+    title: 'Emergency Shelter Construction',
+    tags: ['shelter', 'hypothermia', 'debris hut', 'survival'],
+    body: `EMERGENCY SHELTER — STOP HEAT LOSS FIRST
+
+HYPOTHERMIA KILLS in 2–3 hours in wet/cold conditions.
+Priority: Insulation from ground (conduction steals heat 25× faster than air).
+
+DEBRIS HUT (Best Solo Shelter, No Tools):
+1. Find/place a ridgepole: 9ft long, fork one end into a tree at shoulder height
+2. Lean branches along both sides creating an A-frame rib structure
+3. Cover ribs with small branches, leaves, pine needles
+4. Pile debris 3ft thick — more is always better
+5. Fill interior with DRY leaves for insulation (knee-deep)
+6. Opening should face downwind, barely large enough to enter
+
+LEAN-TO (Fast, 2+ people, needs fire):
+• 6–8ft cross pole between two trees (use rope/cordage or notch/fork)
+• Lean branches at 45° angle from pole to ground
+• Thatch with leaves/bark from bottom up (like shingles)
+• Build fire 5–7ft in front, reflector wall behind fire focuses heat
+
+TARP SHELTER (with tarp/poncho):
+• A-frame: ridge line between trees, drape tarp over, stake edges
+• Lean-to: attach high side to tree, stake low side to ground
+• Maintain steep pitch for rain runoff
+
+SITE SELECTION:
+✓ Natural windbreak (dense trees, hillside)
+✓ Elevated ground — drainage, no flooding
+✓ Proximity to water and fuel
+✗ Avoid ridgelines (wind), valleys (cold air pooling), dead trees`,
+    created: Date.now() - 450000
+  },
+  {
+    id: 'e007', cat: 'shelter', priority: 'HIGH',
+    title: 'Fire Starting Methods',
+    tags: ['fire', 'warmth', 'cooking', 'signaling', 'friction'],
+    body: `FIRE STARTING — PRIMITIVE TO MODERN
+
+FIRE TRIANGLE: Fuel + Oxygen + Heat → TINDER → KINDLING → FUEL
+
+TINDER BUNDLE (most critical element):
+• Dry grass, cattail fluff, birch bark shavings, dry fungus, char cloth
+• Shape like a bird's nest
+• Must be BONE DRY — breathe on it, if it cools your lip, too damp
+
+MODERN METHODS (priority order):
+1. Lighter (BIC) — carry 3
+2. Waterproof matches — keep in waterproof container
+3. Ferrocerium rod — works wet, 3,000°F spark
+4. Magnifying lens — only daylight, dry conditions
+
+FRICTION FIRE — BOW DRILL:
+Components: Fireboard, spindle, bow, handhold, catch tray
+Wood: Soft: willow, cottonwood, basswood, mullein. Matching pairs work best.
+1. Carve socket notch in fireboard, create depression with spindle tip
+2. Bow-drill until SMOKE from notch, not just friction heat
+3. 30–45 seconds hard drilling → check for ember in notch
+4. Tap ember into tinder bundle, fold bundle around ember
+5. Blow GENTLY from below — consistent steady breath
+6. When bundle ignites: DO NOT panic — set down, feed kindling
+
+FIRE LAYS:
+• Teepee: fast hot fire, good for lighting kindling
+• Log cabin: long-burning, cooking coals
+• Star fire: large logs pushed in as they burn, minimal splitting
+• Dakota hole (underground): smokeless, wind-resistant`,
+    created: Date.now() - 400000
+  },
+  {
+    id: 'e008', cat: 'navigation', priority: 'HIGH',
+    title: 'Land Navigation Without GPS',
+    tags: ['navigation', 'compass', 'map', 'celestial', 'dead reckoning'],
+    body: `LAND NAVIGATION — NO GPS REQUIRED
+
+MAP & COMPASS BASICS:
+• Declination: difference between true north and magnetic north
+  - Adjust compass bearing by local declination (check map margin)
+• Bearing: compass direction to destination (0–360°)
+• Back-bearing: add 180° to your bearing (or subtract if >180°)
+
+PACE COUNT:
+• Count each time LEFT foot hits ground
+• Average: 66 paces per 100m (calibrate on known distance)
+• Track on paracord with knots or fingers for distance estimation
+
+TERRAIN ASSOCIATION:
+• Match physical features to map contours
+• Ridges: contours pointing toward lower elevation
+• Valleys: contours pointing toward higher elevation
+• Peaks: concentric closed contours
+
+NAVIGATION WITHOUT COMPASS:
+• SHADOW STICK: Place stick, mark shadow tip, wait 15min, mark again. Line between marks = E-W line.
+• STAR: Northern hemisphere → find Polaris (end of Little Dipper's handle) = true north
+• WATCH METHOD: Point hour hand at sun; bisect angle between hour hand and 12 = south
+• MOSS/PLANTS: Unreliable; do not use as primary method
+
+DEAD RECKONING:
+1. Note start position
+2. Track bearing traveled
+3. Estimate distance (pace count × 100m)
+4. Mark estimated position on map every 30 min
+5. Cross-reference with terrain features
+
+EMERGENCY SIGNALING:
+• Signal mirror: 50+ mile range in sunlight
+• 3 of anything = distress (whistle blasts, fires, rock piles)`,
+    created: Date.now() - 350000
+  },
+  {
+    id: 'e009', cat: 'navigation', priority: 'MEDIUM',
+    title: 'Radio Communications & Frequencies',
+    tags: ['radio', 'comms', 'ham', 'GMRS', 'emergency', 'freqs'],
+    body: `RADIO COMMUNICATIONS — GRID-DOWN COMMS
+
+PRIORITY FREQUENCIES:
+• 146.520 MHz FM — National HAM simplex calling frequency
+• 156.800 MHz FM — Marine Channel 16 (international distress)
+• 121.5 MHz AM — Aviation international distress (ELT)
+• 27.065 MHz AM — CB Channel 9 (emergency/motorist assistance)
+• 462.675 MHz — GMRS/FRS Channel 20 (national calling)
+
+NOAA WEATHER RADIO (all-hazards broadcast):
+• WX1: 162.400  WX2: 162.425  WX3: 162.450
+• WX4: 162.475  WX5: 162.500  WX6: 162.525  WX7: 162.550
+
+HAM RADIO BANDS (emergency use):
+• 40m (7.200–7.300 MHz LSB) — long range day/night, 500+ miles
+• 80m (3.900–4.000 MHz LSB) — regional, night preferred
+• 2m (144–148 MHz FM) — local, line-of-sight, repeaters
+• 70cm (420–450 MHz FM) — local, urban, APRS data
+
+RADIO PROCEDURE:
+• Wait for clear channel before transmitting
+• ID yourself: "[callsign], this is [callsign], over"
+• End transmission: "over" (awaiting reply), "out" (ending)
+• Break in emergency: "BREAK BREAK BREAK [callsign]"
+
+HF PROPAGATION:
+• Day: higher frequencies (10–20m) for long range
+• Night: lower frequencies (40–80m) propagate farther
+• Solar activity affects propagation significantly
+
+ENCRYPTION: Most emergency comms are UNENCRYPTED. Assume monitored.`,
+    created: Date.now() - 300000
+  },
+  {
+    id: 'e010', cat: 'security', priority: 'HIGH',
+    title: 'Perimeter Security & Watch Protocols',
+    tags: ['security', 'perimeter', 'watch', 'defense', 'group'],
+    body: `PERIMETER SECURITY — GROUP SURVIVAL
+
+LAYERED DEFENSE CONCEPT:
+1. Outer perimeter: Early warning (tripwires, noise makers, observation)
+2. Inner perimeter: Active defense positions
+3. Rally point: Pre-designated fallback position
+4. Egress routes: 3+ planned escape routes, known by all members
+
+TRIPWIRE ALARMS (improvised):
+• Monofilament/fishing line at ankle height, 10–15ft from camp edge
+• Attach cans with small stones, bells, or foil strips (noise + visual)
+• Mark position for friendly movement — use IR glow sticks at night
+• Check each morning for wildlife triggering
+
+WATCH SCHEDULE:
+• Minimum: 2-hour shifts (cognitive performance drops sharply after 2h)
+• Buddy pairs for night watch (accountability + safety)
+• Overlap 15 min per shift change for briefing
+• Log: direction of movement, time, unusual sounds/sights
+
+OBSERVATION POST SETUP:
+• Never silhouette against skyline
+• Use natural cover, not concealment (cover stops bullets, concealment hides)
+• 3-5 second rule: never hold a position longer (optical search pattern resets ~5 sec)
+• 180° sector per post; overlap sectors between positions
+
+COMMUNICATION PROTOCOLS:
+• Duress word: normal check-in word vs. "I'm under duress" word (agree pre-crisis)
+• Challenge/password: rotating daily
+• Hand signals: pre-agreed set (STOP, COME, ENEMY, MOVE OUT, DOWN)
+
+RULE: OPSEC is priority 1. Do not broadcast group size, supplies, or location.`,
+    created: Date.now() - 250000
+  },
+  {
+    id: 'e011', cat: 'security', priority: 'MEDIUM',
+    title: 'Tool Maintenance & Improvised Equipment',
+    tags: ['tools', 'knife', 'axe', 'improvised', 'maintenance'],
+    body: `TOOL MAINTENANCE & IMPROVISED GEAR
+
+KNIFE SHARPENING (FIELD):
+• Use sharpening stone or smooth flat river rock
+• Maintain consistent angle: 15–20° per side for most knives
+• Wet stone with water or spit
+• Alternate sides, light pressure, circular or sweep motion
+• Strop on leather or denim to realign edge
+• Sharp knife test: shave arm hair / slice paper cleanly
+
+AXE/HATCHET:
+• File or stone to restore bevel (hollow grind requires round stone)
+• Split green wood for fuel — it splits easier than dry (paradox)
+• Axe handle repair: wedge oak or hickory, soak head in water to swell wood
+
+IMPROVISED TOOLS:
+• Digging stick: harden tip in fire (not to charring, just dry/harden)
+• Rope: braid 3 strands of paracord inner strand, dogbane, or cattail leaves
+• Container: birch bark folded and pinned with thorns, clay hardened in fire
+• Cordage testing: 2× body weight minimum for safety applications
+
+PREVENTIVE MAINTENANCE PRIORITY:
+1. Keep cutting edges sharp (dull tools cause injury)
+2. Keep all metal dry and oiled (animal fat, mineral oil)
+3. Leather handles oiled with fat to prevent cracking
+4. Wooden handles checked for cracks (replace before failure)
+5. Rope inspected for fraying before any load-bearing use`,
+    created: Date.now() - 200000
+  },
+  {
+    id: 'e012', cat: 'power', priority: 'HIGH',
+    title: 'Off-Grid Power Systems',
+    tags: ['solar', 'battery', 'generator', 'power', '12v'],
+    body: `OFF-GRID POWER — SYSTEMS & PRIORITIES
+
+POWER TRIAGE (what to power first):
+1. Communications (radio, phone charging) — CRITICAL
+2. Medical devices (insulin refrigeration, CPAP) — CRITICAL
+3. Water pumping/purification — HIGH
+4. Lighting — HIGH
+5. Food refrigeration — MEDIUM (transition to preservation instead)
+6. Comfort loads — LOW
+
+SOLAR BASICS:
+• 100W panel → ~30–50Ah/day in good sun (varies by location/season)
+• Deep cycle lead-acid: ~50% usable capacity (never below 50% SOC)
+• LiFePO4: ~80–90% usable, 2000+ cycles, preferred if cost allows
+• Charge controller: MPPT is 20–30% more efficient than PWM
+
+12V SYSTEM SIZING (minimal survival system):
+• 1× 100W panel
+• 1× 100Ah AGM battery
+• 1× 30A MPPT charge controller
+• 1× 1000W inverter (for 120V devices)
+• Powers: radio (5W), LED lights (5W), phone charging (10W), laptop (45W)
+
+GENERATOR RUNTIME MATH:
+• 1 gallon gasoline ≈ 1kWh per 1kW generator rating
+• 2kW generator running 4h = 8 kWh = ~1 gallon fuel
+• Rotate fuel: add Sta-Bil stabilizer, use/rotate every 6 months
+• Propane: 20lb tank ≈ 4.7 gallons gasoline equivalent, stores indefinitely
+
+BATTERY BANK MAINTENANCE:
+• Lead-acid: check electrolyte levels monthly, keep terminals clean
+• Equalization charge every 30–60 days for flooded lead-acid
+• Store batteries at 50% charge minimum, cool dry location
+• Never discharge AGM below 11.8V (50% SOC)`,
+    created: Date.now() - 150000
+  },
+  {
+    id: 'e013', cat: 'power', priority: 'MEDIUM',
+    title: 'Fuel Storage & Energy Conservation',
+    tags: ['fuel', 'gasoline', 'propane', 'conservation', 'storage'],
+    body: `FUEL STORAGE & ENERGY CONSERVATION
+
+GASOLINE STORAGE:
+• Use approved metal or HDPE containers only
+• Add fuel stabilizer (PRI-G or Sta-Bil) immediately after filling
+• Treated fuel: 1–2 years. Untreated: degrades in 3–6 months.
+• Rotate: FIFO (first in, first out) — use oldest first
+• Store in cool, dark, ventilated area AWAY from ignition sources
+• Keep metal containers on concrete (not wood) — static discharge risk
+
+PROPANE:
+• Stores indefinitely if container is sound
+• Check valve and regulator annually
+• 1lb (camping) = ~21,000 BTU. 20lb (BBQ) = ~430,000 BTU
+• Freeze risk below -44°F (-42°C) — not a concern in most climates
+• Bulk tanks (100–500 gallon): most cost-effective for long-term
+
+DIESEL:
+• More stable than gasoline: 6–12 months untreated, 2+ years treated
+• Add biocide (Biobor) if storing >3 months (prevents algae growth)
+• Gels in cold weather — add anti-gel additive for winter storage
+
+WOOD FUEL:
+• Hardwoods (oak, hickory, maple) = 2× BTU of softwoods per cord
+• Season (dry) for 6–12 months before burning
+• Store off ground, covered on top, sides open for airflow
+• 1 cord hardwood ≈ 200 gallons heating oil equivalent
+
+CONSERVATION PRINCIPLES:
+• LED lighting: 90% less power than incandescent
+• Passive solar: south-facing windows capture heat in winter
+• Thermal mass: stone/brick absorbs heat during day, releases at night
+• Insulation first: the cheapest kWh is the one you don't use`,
+    created: Date.now() - 100000
+  },
+  {
+    id: 'e014', cat: 'community', priority: 'HIGH',
+    title: 'Group Governance & Decision Making',
+    tags: ['governance', 'leadership', 'community', 'conflict', 'rules'],
+    body: `COMMUNITY GOVERNANCE — WHEN CIVILIZATION IS DISRUPTED
+
+CRITICAL INSIGHT: Most survival failures are social, not technical.
+Internal conflict, poor leadership, and breakdown of trust kill more groups than external threats.
+
+GOVERNANCE STRUCTURES:
+
+COUNCIL MODEL (best for 8–30 people):
+• Elected/selected representatives by sub-group (medical, security, food, etc.)
+• Decisions by majority vote on non-emergency matters
+• Designated commander for security emergencies (limited authority, defined triggers)
+• Rotating roles to prevent power concentration
+
+RULES TO ESTABLISH IN FIRST 72 HOURS:
+1. Resource pooling vs. private property (hybrid usually works best)
+2. Work contribution requirements and exemptions (elderly, children, injured)
+3. Conflict resolution process (who adjudicates disputes)
+4. Joining/leaving protocols (vetting, what assets leave with a member)
+5. Serious misconduct consequences (defined in advance, not improvised)
+
+CONFLICT DE-ESCALATION:
+• Never make decisions in anger — mandatory 24h cooling period for major disputes
+• Mediator role: neutral third party, no stake in outcome
+• Document agreements in writing — memory is unreliable under stress
+• Address grievances early: small conflicts become big ones fast
+
+MORALE MAINTENANCE:
+• Celebrate small wins publicly
+• Distribute information — uncertainty creates fear
+• Assign meaningful roles to everyone including children
+• Maintain pre-crisis rituals and routines as much as possible
+• Rest is not a luxury — a exhausted group makes fatal mistakes`,
+    created: Date.now() - 50000
+  },
+  {
+    id: 'e015', cat: 'community', priority: 'MEDIUM',
+    title: 'Barter Economy & Trade Networks',
+    tags: ['barter', 'trade', 'economy', 'network', 'community'],
+    body: `BARTER ECONOMY — POST-GRID TRADE
+
+MOST VALUABLE TRADE GOODS (store these):
+Tier 1 (high demand, low supply):
+• Antibiotics and prescription medications
+• Fuel (gasoline, propane, diesel)
+• Seeds (heirloom, non-GMO — reproducible)
+• Salt (no expiry, essential for preservation + electrolytes)
+• Clean water or purification capability
+
+Tier 2 (high utility, moderate demand):
+• Alcohol (spirits, double as antiseptic)
+• Tobacco (high psychological value in crisis)
+• Coffee/sugar (morale goods with extremely high perceived value)
+• Batteries, lighting (LED lanterns)
+• Tools (manual — axes, saws, knives, files)
+• Feminine hygiene products
+
+Tier 3 (skills-based trade):
+• Medical treatment
+• Food production / agricultural labor
+• Water purification services
+• Vehicle/mechanical repair
+• Security services
+
+TRADE PRINCIPLES:
+• Value information as much as goods
+• Trade for skills and relationships, not just items
+• Avoid advertising excess — surplus invites raids
+• Create reciprocal relationships BEFORE you need them
+• Agree on weights/measures before transaction
+
+TRADE SECURITY:
+• Meet in neutral, public locations
+• Bring witness/second for significant trades
+• Never reveal full inventory or location of stores
+• Build reputation slowly — trust is the real currency`,
+    created: Date.now() - 10000
+  }
+];
+
+// ─── STATE ────────────────────────────────────────────────────────
+const state = {
+  entries: [],
+  searchQuery: '',
+  selectedId: null,
+  dirCollapsed: {},
+  autoSync: false,
+  peers: new Set()
+};
+
+// ─── STORAGE ─────────────────────────────────────────────────────
+function loadVault() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch(e) {}
+  return null;
+}
+function saveVault() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.entries));
+  localStorage.setItem(SYNC_KEY, JSON.stringify({ lastSave: Date.now() }));
+  updateStorageInfo();
+  bcBroadcast({ type: 'VAULT_UPDATED', from: DEVICE_ID, entries: state.entries });
+}
+function updateStorageInfo() {
+  const raw = localStorage.getItem(STORAGE_KEY) || '[]';
+  const bytes = new Blob([raw]).size;
+  let sizeStr;
+  if (bytes < 1024) sizeStr = bytes + ' B';
+  else if (bytes < 1048576) sizeStr = (bytes/1024).toFixed(1) + ' KB';
+  else sizeStr = (bytes/1048576).toFixed(2) + ' MB';
+  document.getElementById('storage-used').textContent = sizeStr;
+  document.getElementById('storage-count').textContent = state.entries.length;
+  const meta = JSON.parse(localStorage.getItem(SYNC_KEY) || '{}');
+  if (meta.lastSave) {
+    document.getElementById('last-sync').textContent = new Date(meta.lastSave).toLocaleTimeString();
+  }
+}
+
+// ─── CAT META ─────────────────────────────────────────────────────
+const CAT_META = {
+  medical:    { icon: '✚', name: 'MEDICAL',    label: 'First Aid & Medical' },
+  food:       { icon: '◈', name: 'FOOD',       label: 'Food & Water' },
+  shelter:    { icon: '⌂', name: 'SHELTER',    label: 'Shelter & Fire' },
+  navigation: { icon: '⊕', name: 'NAV',        label: 'Navigation & Comms' },
+  security:   { icon: '⬡', name: 'SECURITY',   label: 'Security & Tools' },
+  power:      { icon: '⚡', name: 'POWER',      label: 'Power & Infrastructure' },
+  community:  { icon: '◎', name: 'COMMUNITY',  label: 'Community & Governance' }
+};
+const CAT_ORDER = ['medical','food','shelter','navigation','security','power','community'];
+
+// ─── FILE TREE RENDERING ─────────────────────────────────────────
+function getFiltered() {
+  if (!state.searchQuery) return state.entries;
+  const q = state.searchQuery.toLowerCase();
+  return state.entries.filter(e =>
+    e.title.toLowerCase().includes(q) ||
+    e.body.toLowerCase().includes(q) ||
+    (e.tags || []).join(' ').toLowerCase().includes(q)
+  );
+}
+
+function renderTree() {
+  const container = document.getElementById('file-tree');
+  const filtered = getFiltered();
+  container.innerHTML = '';
+
+  if (state.searchQuery && filtered.length === 0) {
+    const msg = document.createElement('div');
+    msg.className = 'tree-no-results';
+    msg.textContent = '⚠ NO FILES MATCH';
+    container.appendChild(msg);
+    updateStats(filtered);
+    return;
+  }
+
+  // Group by category
+  const groups = {};
+  CAT_ORDER.forEach(c => { groups[c] = []; });
+  filtered.forEach(e => {
+    if (groups[e.cat]) groups[e.cat].push(e);
+  });
+
+  CAT_ORDER.forEach(cat => {
+    const entries = groups[cat];
+    if (entries.length === 0 && state.searchQuery) return;
+    const meta = CAT_META[cat];
+    const collapsed = state.dirCollapsed[cat];
+
+    const dirEl = document.createElement('div');
+    dirEl.className = 'tree-dir' + (collapsed ? ' collapsed' : '');
+    dirEl.dataset.cat = cat;
+
+    // Directory header
+    const hdr = document.createElement('div');
+    hdr.className = 'tree-dir-header';
+    hdr.innerHTML = `<span class="dir-toggle">${collapsed ? '▶' : '▼'}</span><span class="dir-icon">${meta.icon}</span><span class="dir-name">${meta.name}/</span><span class="dir-count">[${entries.length}]</span>`;
+    hdr.addEventListener('click', () => {
+      state.dirCollapsed[cat] = !state.dirCollapsed[cat];
+      renderTree();
+    });
+    dirEl.appendChild(hdr);
+
+    // Files list
+    const filesEl = document.createElement('div');
+    filesEl.className = 'tree-dir-files';
+
+    entries.forEach((entry, idx) => {
+      const isLast = idx === entries.length - 1;
+      const prefix = isLast ? '└─' : '├─';
+      const fileEl = document.createElement('div');
+      fileEl.className = 'tree-file' + (state.selectedId === entry.id ? ' active' : '');
+      fileEl.dataset.id = entry.id;
+      fileEl.title = entry.title;
+      fileEl.innerHTML = `<span class="tf-prefix">${prefix}</span><span class="tf-name">${escHtml(entry.title)}</span><span class="tf-badge ${entry.priority}">${entry.priority === 'CRITICAL' ? 'CRIT' : entry.priority}</span>`;
+      fileEl.addEventListener('click', () => openFile(entry.id));
+      filesEl.appendChild(fileEl);
+    });
+
+    dirEl.appendChild(filesEl);
+    container.appendChild(dirEl);
+  });
+
+  updateStats(filtered);
+}
+
+// ─── FILE VIEWER ─────────────────────────────────────────────────
+function openFile(id) {
+  state.selectedId = id;
+  const entry = state.entries.find(e => e.id === id);
+  if (!entry) return;
+
+  // Update tree selection
+  document.querySelectorAll('.tree-file').forEach(el => {
+    el.classList.toggle('active', el.dataset.id === id);
+  });
+
+  const meta = CAT_META[entry.cat] || { name: entry.cat, label: entry.cat };
+
+  // Topbar
+  document.getElementById('viewer-path').innerHTML =
+    `<span class="path-cat">VAULT:/${meta.name}/</span><span class="path-sep"></span><span class="path-file">${escHtml(entry.title)}.md</span>`;
+
+  const badge = document.getElementById('viewer-priority-badge');
+  badge.className = entry.priority;
+  badge.textContent = entry.priority;
+
+  document.getElementById('viewer-edit-btn').style.display = '';
+  document.getElementById('viewer-del-btn').style.display = '';
+
+  // Meta chips
+  const metaBar = document.getElementById('viewer-meta');
+  metaBar.style.display = '';
+  const created = new Date(entry.created || Date.now()).toLocaleDateString();
+  const tagsHtml = (entry.tags || []).map(t => `<span class="meta-chip">#${escHtml(t)}</span>`).join('');
+  metaBar.innerHTML = `<span class="meta-chip cat">${meta.icon} ${meta.label}</span><span class="meta-chip">📅 ${created}</span>${tagsHtml}`;
+
+  // Content
+  document.getElementById('viewer-empty').style.display = 'none';
+  const contentEl = document.getElementById('viewer-content');
+  contentEl.style.display = '';
+  contentEl.textContent = entry.body;
+
+  // Update QR select
+  updateQrSelect();
+}
+
+function clearViewer() {
+  state.selectedId = null;
+  document.getElementById('viewer-path').innerHTML = '<span style="color:var(--dim)">SELECT A FILE FROM THE TREE</span>';
+  const badge = document.getElementById('viewer-priority-badge');
+  badge.className = 'NONE';
+  badge.textContent = '—';
+  document.getElementById('viewer-edit-btn').style.display = 'none';
+  document.getElementById('viewer-del-btn').style.display = 'none';
+  document.getElementById('viewer-meta').style.display = 'none';
+  document.getElementById('viewer-empty').style.display = '';
+  document.getElementById('viewer-content').style.display = 'none';
+}
+
+// ─── STATS ────────────────────────────────────────────────────────
+function updateStats(filtered) {
+  if (!filtered) filtered = getFiltered();
+  document.getElementById('s-crit').textContent  = filtered.filter(e => e.priority === 'CRITICAL').length;
+  document.getElementById('s-high').textContent  = filtered.filter(e => e.priority === 'HIGH').length;
+  document.getElementById('s-med').textContent   = filtered.filter(e => e.priority === 'MEDIUM').length;
+  document.getElementById('s-total').textContent = filtered.length;
+}
+
+// ─── MODAL ────────────────────────────────────────────────────────
+function openModal(entryId) {
+  document.getElementById('edit-id').value = '';
+  document.getElementById('f-title').value = '';
+  document.getElementById('f-cat').value = 'medical';
+  document.getElementById('f-priority').value = 'MEDIUM';
+  document.getElementById('f-tags').value = '';
+  document.getElementById('f-content').value = '';
+  if (entryId) {
+    const e = state.entries.find(x => x.id === entryId);
+    if (e) {
+      document.getElementById('modal-title').textContent = 'EDIT FILE';
+      document.getElementById('edit-id').value = e.id;
+      document.getElementById('f-title').value = e.title;
+      document.getElementById('f-cat').value = e.cat;
+      document.getElementById('f-priority').value = e.priority;
+      document.getElementById('f-tags').value = (e.tags||[]).join(', ');
+      document.getElementById('f-content').value = e.body;
+    }
+  } else {
+    document.getElementById('modal-title').textContent = 'NEW FILE';
+  }
+  document.getElementById('modal-overlay').classList.add('open');
+  document.getElementById('f-title').focus();
+}
+
+function closeModal() {
+  document.getElementById('modal-overlay').classList.remove('open');
+}
+
+function saveEntry() {
+  const id       = document.getElementById('edit-id').value;
+  const title    = document.getElementById('f-title').value.trim();
+  const cat      = document.getElementById('f-cat').value;
+  const priority = document.getElementById('f-priority').value;
+  const tags     = document.getElementById('f-tags').value.split(',').map(t=>t.trim()).filter(Boolean);
+  const body     = document.getElementById('f-content').value.trim();
+
+  if (!title) { showToast('⚠ FILENAME REQUIRED'); return; }
+  if (!body)  { showToast('⚠ CONTENT REQUIRED'); return; }
+
+  let savedId;
+  if (id) {
+    const idx = state.entries.findIndex(e => e.id === id);
+    if (idx >= 0) {
+      state.entries[idx] = { ...state.entries[idx], title, cat, priority, tags, body, updated: Date.now() };
+      savedId = id;
+    }
+  } else {
+    savedId = 'u' + Date.now();
+    state.entries.unshift({ id: savedId, cat, priority, title, tags, body, created: Date.now() });
+  }
+  saveVault();
+  renderTree();
+  if (savedId) openFile(savedId);
+  closeModal();
+  showToast('✓ FILE SAVED');
+}
+
+function deleteEntry(id) {
+  if (!confirm('Delete this file? Cannot be undone.')) return;
+  state.entries = state.entries.filter(e => e.id !== id);
+  if (state.selectedId === id) clearViewer();
+  saveVault();
+  renderTree();
+  showToast('✓ FILE DELETED');
+}
+
+// ─── PANEL TABS ───────────────────────────────────────────────────
+function switchTab(tab) {
+  document.querySelectorAll('.p-tab').forEach(t => t.classList.remove('active'));
+  document.querySelector(`.p-tab[data-tab="${tab}"]`).classList.add('active');
+  ['network','sync','qr','io'].forEach(t => {
+    document.getElementById('tab-' + t).style.display = t === tab ? 'block' : 'none';
+  });
+  if (tab === 'qr') updateQrSelect();
+}
+
+// ─── QR CODE ─────────────────────────────────────────────────────
+function updateQrSelect() {
+  const sel = document.getElementById('qr-entry-select');
+  const current = sel.value;
+  sel.innerHTML = '<option value="all">— FULL VAULT BUNDLE —</option>';
+  state.entries.forEach(e => {
+    const opt = document.createElement('option');
+    opt.value = e.id;
+    opt.textContent = '[' + e.priority[0] + '] ' + e.title.substring(0,38);
+    sel.appendChild(opt);
+  });
+  if ([...sel.options].some(o => o.value === current)) sel.value = current;
+}
+
+function generateQR(entryOrAll) {
+  const canvas = document.getElementById('qr-canvas');
+  const ctx = canvas.getContext('2d');
+  const sel = document.getElementById('qr-entry-select');
+  const target = entryOrAll !== undefined ? entryOrAll : sel.value;
+
+  let data;
+  if (target === 'all') {
+    data = JSON.stringify({ v: 1, vault: state.entries, ts: Date.now() });
+  } else {
+    const entry = state.entries.find(e => e.id === target);
+    data = entry ? JSON.stringify({ v: 1, entry, ts: Date.now() }) : '{}';
+  }
+
+  drawQR(canvas, ctx, data);
+  showToast('✓ QR GENERATED (' + data.length + ' bytes)');
+}
+
+function saveQRImage() {
+  const canvas = document.getElementById('qr-canvas');
+  const a = document.createElement('a');
+  a.download = 'resilient-qr-' + Date.now() + '.png';
+  a.href = canvas.toDataURL();
+  a.click();
+  showToast('✓ QR IMAGE SAVED');
+}
+
+// ─── QR BEACON ────────────────────────────────────────────────────
+let beaconInterval = null;
+let beaconOn = false;
+
+function toggleBeacon() {
+  beaconOn = !beaconOn;
+  const btn = document.getElementById('beacon-toggle-btn');
+  const status = document.getElementById('qr-beacon-status');
+  if (beaconOn) {
+    btn.textContent = '⏹ STOP BEACON';
+    status.className = 'on';
+    status.textContent = 'BEACON: ON — cycling every 30s';
+    generateQR('all');
+    beaconInterval = setInterval(() => {
+      generateQR('all');
+      addLogLine('QR BEACON updated', 'info');
+    }, 30000);
+    addLogLine('QR BEACON started', 'ok');
+  } else {
+    btn.textContent = '📡 START BEACON';
+    status.className = '';
+    status.textContent = 'BEACON: OFF';
+    clearInterval(beaconInterval);
+    beaconInterval = null;
+    addLogLine('QR BEACON stopped', 'warn');
+  }
+}
+
+// ─── QR DRAW ─────────────────────────────────────────────────────
+function drawQR(canvas, ctx, text) {
+  const qr = createQRCode(text);
+  if (!qr) {
+    ctx.fillStyle = '#111'; ctx.fillRect(0,0,200,200);
+    ctx.fillStyle = '#ff4444'; ctx.font = '11px monospace';
+    ctx.fillText('DATA TOO LARGE', 16, 95);
+    ctx.fillText('USE I/O EXPORT', 16, 112);
+    return;
+  }
+  const size = qr.length;
+  const canvasSize = 200;
+  const margin = 10;
+  const cellSize = Math.floor((canvasSize - margin*2) / size);
+  const offset = Math.floor((canvasSize - cellSize*size)/2);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,canvasSize,canvasSize);
+  ctx.fillStyle = '#000000';
+  for (let r = 0; r < size; r++)
+    for (let c = 0; c < size; c++)
+      if (qr[r][c]) ctx.fillRect(offset + c*cellSize, offset + r*cellSize, cellSize, cellSize);
+}
+
+function createQRCode(data) {
+  try {
+    const bytes = [];
+    for (let i = 0; i < data.length; i++) bytes.push(data.charCodeAt(i));
+    const eccM_cap = [0,16,28,44,64,86,108,124,154,182,216];
+    let version = 1;
+    for (let v = 1; v <= 10; v++) {
+      if (bytes.length <= eccM_cap[v]) { version = v; break; }
+      if (v === 10) return null;
+    }
+    const size = version * 4 + 17;
+    const matrix = Array.from({length:size}, () => new Array(size).fill(null));
+    const funcMask = Array.from({length:size}, () => new Array(size).fill(false));
+    function placeFinderPattern(row, col) {
+      for (let r = -1; r <= 7; r++) for (let c = -1; c <= 7; c++) {
+        const mr = row+r, mc = col+c;
+        if (mr < 0||mr >= size||mc < 0||mc >= size) continue;
+        const isEdge = r===-1||r===7||c===-1||c===7;
+        const isInner = r>=1&&r<=5&&c>=1&&c<=5&&!(r>=2&&r<=4&&c>=2&&c<=4);
+        const isCore = r>=2&&r<=4&&c>=2&&c<=4;
+        matrix[mr][mc] = isCore||(!isInner&&!isEdge)?true:isEdge;
+        funcMask[mr][mc] = true;
+      }
+    }
+    placeFinderPattern(0,0); placeFinderPattern(0,size-7); placeFinderPattern(size-7,0);
+    for (let i = 8; i < size-8; i++) {
+      matrix[6][i] = i%2===0; matrix[i][6] = i%2===0;
+      funcMask[6][i] = funcMask[i][6] = true;
+    }
+    matrix[size-8][8] = true; funcMask[size-8][8] = true;
+    for (let i = 0; i <= 8; i++) {
+      funcMask[i][8] = funcMask[8][i] = true;
+      if (size-1-i >= 0) { funcMask[size-1-i][8] = true; funcMask[8][size-1-i] = true; }
+    }
+    const dataBits = [];
+    dataBits.push(0,1,0,0);
+    const len = bytes.length;
+    for (let i = 7; i >= 0; i--) dataBits.push((len >> i) & 1);
+    for (const b of bytes) for (let i = 7; i >= 0; i--) dataBits.push((b >> i) & 1);
+    for (let i = 0; i < 4 && dataBits.length < eccM_cap[version]*8; i++) dataBits.push(0);
+    while (dataBits.length % 8) dataBits.push(0);
+    const padBytes = [0xEC,0x11]; let pi = 0;
+    while (dataBits.length < eccM_cap[version]*8) {
+      for (let i = 7; i >= 0; i--) dataBits.push((padBytes[pi%2]>>i)&1); pi++;
+    }
+    let bitIdx = 0; let goingUp = true;
+    const allBits = dataBits;
+    while (allBits.length < size*size) allBits.push(bitIdx%2===0?1:0);
+    for (let col = size-1; col >= 0; col -= 2) {
+      if (col === 6) col--;
+      for (let row = 0; row < size; row++) {
+        const r = goingUp ? size-1-row : row;
+        for (let dc = 0; dc <= 1; dc++) {
+          const c = col - dc;
+          if (c >= 0 && !funcMask[r][c] && matrix[r][c] === null)
+            matrix[r][c] = bitIdx < allBits.length ? allBits[bitIdx++] === 1 : false;
+        }
+      }
+      goingUp = !goingUp;
+    }
+    for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) if (matrix[r][c] === null) matrix[r][c] = false;
+    for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) if (!funcMask[r][c] && (r+c)%2===0) matrix[r][c] = !matrix[r][c];
+    const fmtBits = [1,1,1,0,1,1,1,1,1,0,0,0,1,0,0];
+    for (let i = 0; i < 6; i++) { matrix[8][i] = fmtBits[i]; matrix[i][8] = fmtBits[14-i]; }
+    matrix[8][7] = fmtBits[6]; matrix[7][8] = fmtBits[8]; matrix[8][8] = fmtBits[7];
+    for (let i = 0; i < 7; i++) { matrix[size-1-i][8] = fmtBits[i]; matrix[8][size-8+i] = fmtBits[14-i]; }
+    return matrix;
+  } catch(e) { return null; }
+}
+
+// ─── BROADCASTCHANNEL MESH SYNC ──────────────────────────────────
+let bc = null;
+
+function initBroadcastChannel() {
+  try {
+    bc = new BroadcastChannel(BC_CHANNEL);
+    bc.onmessage = (evt) => {
+      const msg = evt.data;
+      if (!msg || msg.from === DEVICE_ID) return;
+
+      if (msg.type === 'HELLO') {
+        state.peers.add(msg.from);
+        updatePeerList();
+        addLogLine(`PEER JOINED: ${msg.from}`, 'ok');
+        // Reply
+        bcBroadcast({ type: 'HELLO_ACK', from: DEVICE_ID });
+        if (state.autoSync && msg.entries) {
+          mergeEntries(msg.entries, msg.from);
+        }
+      } else if (msg.type === 'HELLO_ACK') {
+        state.peers.add(msg.from);
+        updatePeerList();
+        addLogLine(`PEER ACK: ${msg.from}`, 'info');
+      } else if (msg.type === 'VAULT_UPDATED') {
+        state.peers.add(msg.from);
+        updatePeerList();
+        if (state.autoSync && msg.entries) {
+          mergeEntries(msg.entries, msg.from);
+          addLogLine(`AUTO-MERGED from ${msg.from}`, 'ok');
+        } else {
+          addLogLine(`VAULT UPDATE from ${msg.from} (auto-sync off)`, 'warn');
+        }
+      } else if (msg.type === 'PEER_LEFT') {
+        state.peers.delete(msg.from);
+        updatePeerList();
+        addLogLine(`PEER LEFT: ${msg.from}`, 'warn');
+      }
+    };
+    // Announce self
+    bcBroadcast({ type: 'HELLO', from: DEVICE_ID });
+    addLogLine(`DEVICE: ${DEVICE_ID} initialized`, 'ok');
+    // Say goodbye on unload
+    window.addEventListener('beforeunload', () => {
+      bcBroadcast({ type: 'PEER_LEFT', from: DEVICE_ID });
+    });
+  } catch(e) {
+    addLogLine('BroadcastChannel not supported', 'warn');
+  }
+}
+
+function bcBroadcast(msg) {
+  if (bc) { try { bc.postMessage(msg); } catch(e) {} }
+}
+
+function updatePeerList() {
+  const list = document.getElementById('peer-list');
+  list.innerHTML = `<div class="peer-item"><div class="peer-dot self"></div><span>${DEVICE_ID} (this tab)</span></div>`;
+  state.peers.forEach(p => {
+    const item = document.createElement('div');
+    item.className = 'peer-item';
+    item.innerHTML = `<div class="peer-dot"></div><span>${p}</span>`;
+    list.appendChild(item);
+  });
+}
+
+function mergeEntries(incoming, fromPeer) {
+  let added = 0, updated = 0;
+  for (const entry of incoming) {
+    const idx = state.entries.findIndex(x => x.id === entry.id);
+    if (idx >= 0) {
+      if ((entry.updated || entry.created || 0) > (state.entries[idx].updated || state.entries[idx].created || 0)) {
+        state.entries[idx] = entry; updated++;
+      }
+    } else {
+      state.entries.push(entry); added++;
+    }
+  }
+  if (added + updated > 0) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.entries));
+    updateStorageInfo();
+    renderTree();
+    if (state.selectedId) openFile(state.selectedId);
+    showToast(`✓ MERGED: +${added} new, ${updated} updated`);
+  }
+  return { added, updated };
+}
+
+// ─── PEER CODE (CROSS-DEVICE) ────────────────────────────────────
+let generatedCode = null;
+
+function genPeerCode() {
+  const bundle = { v: 2, from: DEVICE_ID, ts: Date.now(), entries: state.entries };
+  generatedCode = btoa(unescape(encodeURIComponent(JSON.stringify(bundle))));
+  document.getElementById('peer-code-input').value = generatedCode;
+  document.getElementById('copy-peer-code-btn').style.display = '';
+  addLogLine('Peer code generated', 'ok');
+  showToast('✓ CODE GENERATED — COPY & SHARE');
+}
+
+function copyPeerCode() {
+  if (!generatedCode) return;
+  navigator.clipboard.writeText(generatedCode).then(() => {
+    showToast('✓ CODE COPIED TO CLIPBOARD');
+  }).catch(() => {
+    document.getElementById('peer-code-input').select();
+    showToast('✓ SELECT AND COPY MANUALLY');
+  });
+}
+
+function applyPeerCode() {
+  const raw = document.getElementById('peer-code-input').value.trim();
+  if (!raw) { showToast('⚠ PASTE PEER CODE FIRST'); return; }
+  try {
+    const json = decodeURIComponent(escape(atob(raw)));
+    const bundle = JSON.parse(json);
+    if (!bundle.entries || !Array.isArray(bundle.entries)) throw new Error('Invalid');
+    const { added, updated } = mergeEntries(bundle.entries, bundle.from || 'PEER');
+    saveVault();
+    addLogLine(`Peer code merged: +${added} new, ${updated} updated`, 'ok');
+    showToast(`✓ MERGED: +${added} NEW, ${updated} UPDATED`);
+    document.getElementById('peer-code-input').value = '';
+    generatedCode = null;
+    document.getElementById('copy-peer-code-btn').style.display = 'none';
+  } catch(e) {
+    showToast('⚠ INVALID PEER CODE');
+    addLogLine('Peer code parse error', 'warn');
+  }
+}
+
+// ─── SYNC LOG ─────────────────────────────────────────────────────
+const MAX_LOG_LINES = 20;
+function addLogLine(text, cls) {
+  const log = document.getElementById('sync-log');
+  const now = new Date().toLocaleTimeString('en',{hour12:false});
+  const line = document.createElement('div');
+  line.className = 'log-line ' + (cls||'info');
+  line.textContent = `[${now}] ${text}`;
+  log.appendChild(line);
+  // Trim
+  while (log.children.length > MAX_LOG_LINES) log.removeChild(log.firstChild);
+  log.scrollTop = log.scrollHeight;
+}
+
+// ─── AUTO-SYNC TOGGLE ────────────────────────────────────────────
+function toggleAutoSync() {
+  state.autoSync = !state.autoSync;
+  const sw = document.getElementById('auto-sync-sw');
+  const label = document.getElementById('auto-sync-label');
+  sw.classList.toggle('on', state.autoSync);
+  label.textContent = state.autoSync ? 'ON' : 'OFF';
+  label.style.color = state.autoSync ? 'var(--green)' : 'var(--dim)';
+  addLogLine('Auto-sync ' + (state.autoSync ? 'ENABLED' : 'DISABLED'), state.autoSync ? 'ok' : 'warn');
+  showToast('AUTO-SYNC: ' + (state.autoSync ? 'ON' : 'OFF'));
+}
+
+// ─── IMPORT / EXPORT ─────────────────────────────────────────────
+function exportVault() {
+  const bundle = { version: 2, exported: new Date().toISOString(), deviceId: DEVICE_ID, entries: state.entries };
+  const blob = new Blob([JSON.stringify(bundle, null, 2)], {type: 'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'resilient-vault-' + new Date().toISOString().slice(0,10) + '.json';
+  a.click(); URL.revokeObjectURL(url);
+  addLogLine('Vault exported to JSON', 'ok');
+  showToast('✓ VAULT EXPORTED');
+}
+
+function exportSelfContainedHTML() {
+  const currentHTML = document.documentElement.outerHTML;
+  const injected = currentHTML.replace(
+    'const DEFAULT_ENTRIES = [',
+    '// EXPORTED VAULT\nconst _EXPORTED = ' + JSON.stringify(state.entries) + ';\nconst DEFAULT_ENTRIES = _EXPORTED.length ? _EXPORTED : ['
+  );
+  const blob = new Blob([injected], {type: 'text/html'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'resilient-vault-' + new Date().toISOString().slice(0,10) + '.html';
+  a.click(); URL.revokeObjectURL(url);
+  addLogLine('Vault exported to HTML', 'ok');
+  showToast('✓ HTML EXPORTED');
+}
+
+function importVault() {
+  document.getElementById('import-file').click();
+}
+
+function handleImportFile(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const bundle = JSON.parse(e.target.result);
+      const incoming = bundle.entries || (Array.isArray(bundle) ? bundle : []);
+      const { added, updated } = mergeEntries(incoming, bundle.deviceId || 'FILE');
+      saveVault();
+      addLogLine(`File import: +${added} new, ${updated} updated`, 'ok');
+      showToast(`✓ IMPORTED: +${added} NEW, ${updated} UPDATED`);
+    } catch(err) {
+      showToast('⚠ INVALID VAULT FILE');
+      addLogLine('File import error', 'warn');
+    }
+  };
+  reader.readAsText(file);
+}
+
+function resetToFactory() {
+  if (!confirm('RESET TO FACTORY DATA?\n\nAll custom entries will be deleted.\n\nThis cannot be undone.')) return;
+  state.entries = JSON.parse(JSON.stringify(DEFAULT_ENTRIES));
+  clearViewer();
+  saveVault();
+  renderTree();
+  addLogLine('Factory reset performed', 'warn');
+  showToast('✓ RESET TO FACTORY DATA');
+}
+
+// ─── DRAG & DROP ─────────────────────────────────────────────────
+function initDropZone() {
+  const zone = document.getElementById('drop-zone');
+  zone.addEventListener('click', importVault);
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('dragover'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+  zone.addEventListener('drop', e => {
+    e.preventDefault(); zone.classList.remove('dragover');
+    const file = e.dataTransfer.files[0];
+    if (file) { handleImportFile(file); addLogLine('Drag-drop import received', 'ok'); }
+  });
+  // Also allow dropping anywhere on the page
+  document.body.addEventListener('dragover', e => e.preventDefault());
+  document.body.addEventListener('drop', e => {
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (file && file.name.endsWith('.json')) {
+      handleImportFile(file);
+      addLogLine('Body drag-drop import: ' + file.name, 'ok');
+    }
+  });
+}
+
+// ─── NETWORK STATUS ───────────────────────────────────────────────
+function updateNetStatus() {
+  const el = document.getElementById('net-status');
+  const label = document.getElementById('net-label');
+  if (navigator.onLine) { el.className = 'online'; label.textContent = 'ONLINE'; }
+  else { el.className = 'offline'; label.textContent = 'OFFLINE'; }
+}
+
+// ─── CLOCK ───────────────────────────────────────────────────────
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent =
+    String(now.getHours()).padStart(2,'0') + ':' +
+    String(now.getMinutes()).padStart(2,'0') + ':' +
+    String(now.getSeconds()).padStart(2,'0');
+}
+
+// ─── TOAST ────────────────────────────────────────────────────────
+let toastTimer;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.style.display = 'none', 2500);
+}
+
+// ─── ESCAPE HTML ─────────────────────────────────────────────────
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ─── EVENT LISTENERS ─────────────────────────────────────────────
+document.getElementById('new-file-btn').addEventListener('click', () => openModal(null));
+document.getElementById('search').addEventListener('input', e => {
+  state.searchQuery = e.target.value;
+  renderTree();
+});
+document.getElementById('viewer-edit-btn').addEventListener('click', () => {
+  if (state.selectedId) openModal(state.selectedId);
+});
+document.getElementById('viewer-del-btn').addEventListener('click', () => {
+  if (state.selectedId) deleteEntry(state.selectedId);
+});
+document.getElementById('modal-close').addEventListener('click', closeModal);
+document.getElementById('modal-cancel').addEventListener('click', closeModal);
+document.getElementById('modal-save').addEventListener('click', saveEntry);
+document.getElementById('modal-overlay').addEventListener('click', e => {
+  if (e.target === document.getElementById('modal-overlay')) closeModal();
+});
+document.querySelectorAll('.p-tab').forEach(tab => {
+  tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+});
+document.getElementById('gen-qr-btn').addEventListener('click', () => generateQR());
+document.getElementById('save-qr-btn').addEventListener('click', saveQRImage);
+document.getElementById('beacon-toggle-btn').addEventListener('click', toggleBeacon);
+document.getElementById('export-btn').addEventListener('click', exportVault);
+document.getElementById('export-html-btn').addEventListener('click', exportSelfContainedHTML);
+document.getElementById('import-btn').addEventListener('click', importVault);
+document.getElementById('reset-btn').addEventListener('click', resetToFactory);
+document.getElementById('import-file').addEventListener('change', e => {
+  if (e.target.files[0]) handleImportFile(e.target.files[0]);
+});
+document.getElementById('gen-peer-code-btn').addEventListener('click', genPeerCode);
+document.getElementById('apply-peer-code-btn').addEventListener('click', applyPeerCode);
+document.getElementById('copy-peer-code-btn').addEventListener('click', copyPeerCode);
+document.getElementById('auto-sync-sw').addEventListener('click', toggleAutoSync);
+
+window.addEventListener('online', updateNetStatus);
+window.addEventListener('offline', updateNetStatus);
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeModal();
+  if (e.key === 'n' && e.ctrlKey) { e.preventDefault(); openModal(null); }
+  if (e.key === 'f' && e.ctrlKey) { e.preventDefault(); document.getElementById('search').focus(); }
+});
+
+// ─── INIT ─────────────────────────────────────────────────────────
+(function init() {
+  const saved = loadVault();
+  state.entries = (saved && saved.length > 0) ? saved : JSON.parse(JSON.stringify(DEFAULT_ENTRIES));
+  if (!saved || saved.length === 0) saveVault();
+
+  renderTree();
+  updateNetStatus();
+  updateStorageInfo();
+  updateClock();
+  setInterval(updateClock, 1000);
+  initDropZone();
+  initBroadcastChannel();
+
+  // QR placeholder
+  const canvas = document.getElementById('qr-canvas');
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#0e110e'; ctx.fillRect(0,0,200,200);
+  ctx.fillStyle = '#2a3e2a'; ctx.font = '11px monospace';
+  ctx.fillText('SELECT ENTRY +', 30, 95);
+  ctx.fillText('PRESS GENERATE', 30, 110);
+})();
+</script>
+</body>
+</html>
