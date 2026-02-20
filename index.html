@@ -443,6 +443,7 @@
     <div id="panel">
       <div id="panel-tabs">
         <div class="p-tab active" data-tab="network">NETWORK</div>
+        <div class="p-tab" data-tab="catalog">CATALOG</div>
         <div class="p-tab" data-tab="sync">SYNC</div>
         <div class="p-tab" data-tab="qr">QR</div>
         <div class="p-tab" data-tab="io">I/O</div>
@@ -452,8 +453,8 @@
       <div class="panel-body" id="tab-network">
         <div class="section-hdr">MESH PEERS</div>
         <div id="auto-sync-toggle">
-          <div class="toggle-switch" id="auto-sync-sw" title="Auto-merge on peer discovery"></div>
-          <span>AUTO-SYNC <span id="auto-sync-label" style="color:var(--dim)">OFF</span></span>
+          <div class="toggle-switch on" id="auto-sync-sw" title="Auto-merge on peer discovery"></div>
+          <span>AUTO-SYNC <span id="auto-sync-label" style="color:var(--green)">ON</span></span>
         </div>
         <div class="peer-list" id="peer-list">
           <div class="peer-item"><div class="peer-dot self"></div><span id="self-peer-label">SELF (this tab)</span></div>
@@ -612,6 +613,19 @@
         <input type="file" id="import-file" accept=".json">
         <div class="section-hdr" style="margin-top:12px">DANGER ZONE</div>
         <button class="io-btn" id="reset-btn" style="border-color:#3a1010;color:var(--red)"><span class="io-icon">⚠</span>RESET TO FACTORY DATA</button>
+      </div>
+
+      <!-- CATALOG TAB -->
+      <div class="panel-body" id="tab-catalog" style="display:none;padding:0;display:none">
+        <div style="padding:8px;border-bottom:1px solid var(--border);flex-shrink:0">
+          <input type="text" id="catalog-search" placeholder="SEARCH CATALOG..." style="width:100%;background:var(--bg);border:1px solid var(--border2);color:#d4d4d4;font-family:var(--mono);font-size:10px;padding:5px 7px;outline:none;">
+        </div>
+        <div style="padding:6px 8px;border-bottom:1px solid var(--border);display:flex;gap:6px;flex-wrap:wrap">
+          <button class="mesh-btn primary" id="dl-all-critical-btn" style="font-size:9px;padding:4px 6px;">⬇ ALL CRITICAL</button>
+          <button class="mesh-btn" id="dl-all-high-btn" style="font-size:9px;padding:4px 6px;">⬇ ALL HIGH</button>
+          <div id="catalog-dl-status" style="width:100%;font-size:9px;color:var(--green);min-height:14px;margin-top:2px"></div>
+        </div>
+        <div id="catalog-list" style="overflow-y:auto;flex:1;font-size:10px;"></div>
       </div>
     </div>
   </div>
@@ -1235,7 +1249,7 @@ const state = {
   searchQuery: '',
   selectedId: null,
   dirCollapsed: {},
-  autoSync: false,
+  autoSync: true,
   peers: new Set()
 };
 
@@ -1490,10 +1504,12 @@ function deleteEntry(id) {
 function switchTab(tab) {
   document.querySelectorAll('.p-tab').forEach(t => t.classList.remove('active'));
   document.querySelector(`.p-tab[data-tab="${tab}"]`).classList.add('active');
-  ['network','sync','qr','io'].forEach(t => {
-    document.getElementById('tab-' + t).style.display = t === tab ? 'block' : 'none';
+  ['network','catalog','sync','qr','io'].forEach(t => {
+    const el = document.getElementById('tab-' + t);
+    if (el) el.style.display = t === tab ? 'block' : 'none';
   });
   if (tab === 'qr') updateQrSelect();
+  if (tab === 'catalog') renderCatalog(document.getElementById('catalog-search')?.value || '');
 }
 
 // ─── QR CODE ─────────────────────────────────────────────────────
@@ -1657,6 +1673,133 @@ function createQRCode(data) {
   } catch(e) { return null; }
 }
 
+// ─── CONTENT CATALOG ─────────────────────────────────────────────
+const MASTER_CATALOG = [
+  // SURVIVAL
+  { id: 'cat-water',        cat: 'Survival/Water',            title: 'Water Purification',           src: 'wiki', wiki: 'Water_purification',              priority: 'CRITICAL' },
+  { id: 'cat-fire',         cat: 'Survival/Fire',             title: 'Fire Making Techniques',       src: 'wiki', wiki: 'Fire_making',                     priority: 'HIGH'     },
+  { id: 'cat-shelter',      cat: 'Survival/Shelter',          title: 'Wilderness Shelter',           src: 'wiki', wiki: 'Wilderness_survival',              priority: 'HIGH'     },
+  { id: 'cat-edible',       cat: 'Survival/Foraging',         title: 'Edible Plants ID',             src: 'wiki', wiki: 'Edible_plant',                    priority: 'HIGH'     },
+  { id: 'cat-nav',          cat: 'Survival/Navigation',       title: 'Navigation Without GPS',       src: 'wiki', wiki: 'Navigation',                      priority: 'HIGH'     },
+  { id: 'cat-knots',        cat: 'Survival/Skills',           title: 'Essential Knots',              src: 'wiki', wiki: 'Knot',                             priority: 'MEDIUM'   },
+  { id: 'cat-trapping',     cat: 'Survival/Food',             title: 'Trapping & Hunting',           src: 'wiki', wiki: 'Trapping',                         priority: 'MEDIUM'   },
+  { id: 'cat-signaling',    cat: 'Survival/Rescue',           title: 'Emergency Signaling',          src: 'wiki', wiki: 'Distress_signal',                  priority: 'HIGH'     },
+  // MEDICAL
+  { id: 'cat-firstaid',     cat: 'Medical/First Aid',         title: 'Wilderness First Aid',         src: 'wiki', wiki: 'Wilderness_first_aid',             priority: 'CRITICAL' },
+  { id: 'cat-cpr',          cat: 'Medical/First Aid',         title: 'CPR & Resuscitation',          src: 'wiki', wiki: 'Cardiopulmonary_resuscitation',    priority: 'CRITICAL' },
+  { id: 'cat-trauma',       cat: 'Medical/Trauma',            title: 'Trauma & Wound Care',          src: 'wiki', wiki: 'Trauma_surgery',                   priority: 'CRITICAL' },
+  { id: 'cat-hypo',         cat: 'Medical/Environmental',     title: 'Hypothermia Treatment',        src: 'wiki', wiki: 'Hypothermia',                      priority: 'CRITICAL' },
+  { id: 'cat-heat',         cat: 'Medical/Environmental',     title: 'Heat Stroke',                  src: 'wiki', wiki: 'Heat_stroke',                      priority: 'CRITICAL' },
+  { id: 'cat-burns',        cat: 'Medical/Trauma',            title: 'Burn Treatment',               src: 'wiki', wiki: 'Burn',                             priority: 'HIGH'     },
+  { id: 'cat-fractures',    cat: 'Medical/Trauma',            title: 'Fractures & Splinting',        src: 'wiki', wiki: 'Bone_fracture',                    priority: 'HIGH'     },
+  { id: 'cat-poisoning',    cat: 'Medical/Toxicology',        title: 'Poisoning Field Guide',        src: 'wiki', wiki: 'Poisoning',                        priority: 'HIGH'     },
+  { id: 'cat-dehydration',  cat: 'Medical/Environmental',     title: 'Dehydration Treatment',        src: 'wiki', wiki: 'Dehydration',                      priority: 'HIGH'     },
+  { id: 'cat-infection',    cat: 'Medical/Infection',         title: 'Wound Infection & Sepsis',     src: 'wiki', wiki: 'Sepsis',                           priority: 'HIGH'     },
+  // COMMUNICATIONS
+  { id: 'cat-ham',          cat: 'Comms/Radio',               title: 'Amateur Radio Operations',     src: 'wiki', wiki: 'Amateur_radio',                   priority: 'HIGH'     },
+  { id: 'cat-morse',        cat: 'Comms/Morse',               title: 'Morse Code Reference',         src: 'wiki', wiki: 'Morse_code',                       priority: 'MEDIUM'   },
+  { id: 'cat-freqs',        cat: 'Comms/Radio',               title: 'Emergency Radio Frequencies',  src: 'static', content: 'NOAA Weather Radio: 162.400-162.550 MHz\nMarine Distress (Ch 16): 156.800 MHz\nFRS/GMRS Ch 1: 462.5625 MHz\nCB Emergency (Ch 9): 27.065 MHz\nHAM 2m Calling: 146.520 MHz\nHAM 70cm Calling: 446.000 MHz\nCivil Air Patrol: 148.150 MHz\nAviation Distress (AM): 121.500 MHz\nHAM 40m Emergency: 7.200-7.300 MHz LSB\nHAM 80m Regional: 3.900-4.000 MHz LSB', priority: 'CRITICAL' },
+  { id: 'cat-signals',      cat: 'Comms/Signals',             title: 'Military Hand Signals',        src: 'wiki', wiki: 'Hand_signals',                     priority: 'MEDIUM'   },
+  { id: 'cat-satcom',       cat: 'Comms/Satellite',           title: 'Satellite Communications',     src: 'wiki', wiki: 'Satellite_phone',                  priority: 'MEDIUM'   },
+  // INFRASTRUCTURE
+  { id: 'cat-power',        cat: 'Infrastructure/Power',      title: 'Off-Grid Power Systems',       src: 'wiki', wiki: 'Off-the-grid',                     priority: 'HIGH'     },
+  { id: 'cat-solar',        cat: 'Infrastructure/Power',      title: 'Solar Power Basics',           src: 'wiki', wiki: 'Solar_power',                      priority: 'HIGH'     },
+  { id: 'cat-water-store',  cat: 'Infrastructure/Water',      title: 'Water Storage Systems',        src: 'wiki', wiki: 'Water_storage',                    priority: 'CRITICAL' },
+  { id: 'cat-sanitation',   cat: 'Infrastructure/Sanitation', title: 'Emergency Sanitation',         src: 'wiki', wiki: 'Sanitation',                       priority: 'HIGH'     },
+  { id: 'cat-food-pres',    cat: 'Infrastructure/Food',       title: 'Food Preservation',            src: 'wiki', wiki: 'Food_preservation',                priority: 'HIGH'     },
+  { id: 'cat-generator',    cat: 'Infrastructure/Power',      title: 'Generator Operations',         src: 'wiki', wiki: 'Electric_generator',               priority: 'MEDIUM'   },
+  // SECURITY
+  { id: 'cat-opsec',        cat: 'Security/OPSEC',            title: 'Operational Security',         src: 'wiki', wiki: 'Operations_security',              priority: 'HIGH'     },
+  { id: 'cat-perimeter',    cat: 'Security/Physical',         title: 'Perimeter Defense',            src: 'wiki', wiki: 'Perimeter_security',               priority: 'MEDIUM'   },
+  // HAZARDS
+  { id: 'cat-earthquake',   cat: 'Hazards/Seismic',           title: 'Earthquake Survival',          src: 'wiki', wiki: 'Earthquake_preparedness',          priority: 'HIGH'     },
+  { id: 'cat-flood',        cat: 'Hazards/Weather',           title: 'Flood Response',               src: 'wiki', wiki: 'Flood',                            priority: 'HIGH'     },
+  { id: 'cat-wildfire',     cat: 'Hazards/Fire',              title: 'Wildfire Survival',            src: 'wiki', wiki: 'Wildfire',                         priority: 'HIGH'     },
+  { id: 'cat-nuclear',      cat: 'Hazards/CBRN',              title: 'Nuclear Fallout Survival',     src: 'wiki', wiki: 'Nuclear_fallout',                  priority: 'CRITICAL' },
+  { id: 'cat-pandemic',     cat: 'Hazards/Biological',        title: 'Pandemic Response',            src: 'wiki', wiki: 'Pandemic',                         priority: 'HIGH'     },
+  { id: 'cat-chemical',     cat: 'Hazards/CBRN',              title: 'Chemical Hazards',             src: 'wiki', wiki: 'CBRN_defense',                     priority: 'HIGH'     },
+  { id: 'cat-tornado',      cat: 'Hazards/Weather',           title: 'Tornado Safety',               src: 'wiki', wiki: 'Tornado',                          priority: 'HIGH'     },
+  { id: 'cat-tsunami',      cat: 'Hazards/Weather',           title: 'Tsunami Response',             src: 'wiki', wiki: 'Tsunami',                          priority: 'HIGH'     },
+  // COMMUNITY
+  { id: 'cat-emergency-mgmt', cat: 'Community/Organization',  title: 'Emergency Management',         src: 'wiki', wiki: 'Emergency_management',             priority: 'MEDIUM'   },
+  { id: 'cat-barter',       cat: 'Community/Economics',       title: 'Barter Systems',               src: 'wiki', wiki: 'Barter',                           priority: 'LOW'      },
+  { id: 'cat-medical-triage', cat: 'Community/Medical',       title: 'Mass Casualty Triage',         src: 'wiki', wiki: 'Triage',                           priority: 'HIGH'     },
+];
+
+async function fetchWikiSummary(wikiId) {
+  const url = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikiId)}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const d = await res.json();
+  return (d.extract || '') + (d.description ? '\n\n[' + d.description + ']' : '');
+}
+
+async function downloadCatalogItem(item, statusEl) {
+  if (statusEl) statusEl.textContent = `Downloading: ${item.title}...`;
+  try {
+    let content = '';
+    if (item.src === 'static') {
+      content = item.content;
+    } else {
+      content = await fetchWikiSummary(item.wiki);
+    }
+    const now = Date.now();
+    const entry = {
+      id: item.id, title: item.title, cat: item.cat.split('/')[0].toLowerCase(),
+      category: item.cat, priority: item.priority,
+      tags: item.cat.toLowerCase().split('/'),
+      body: content, created: now, updated: now,
+      source: item.src === 'wiki' ? `Wikipedia: ${item.wiki}` : 'Built-in'
+    };
+    const idx = state.entries.findIndex(e => e.id === item.id);
+    if (idx >= 0) state.entries[idx] = entry; else state.entries.push(entry);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.entries));
+    renderTree();
+    bcBroadcast({ type: 'VAULT_UPDATED', from: DEVICE_ID, entries: state.entries });
+    if (statusEl) statusEl.textContent = `✓ ${item.title} added`;
+    return true;
+  } catch(e) {
+    if (statusEl) statusEl.textContent = `✗ Failed: ${item.title} — ${e.message}`;
+    return false;
+  }
+}
+
+function renderCatalog(filter = '') {
+  const list = document.getElementById('catalog-list');
+  if (!list) return;
+  const q = filter.toLowerCase();
+  const grouped = {};
+  MASTER_CATALOG.forEach(item => {
+    const topCat = item.cat.split('/')[0];
+    if (!grouped[topCat]) grouped[topCat] = [];
+    if (!q || item.title.toLowerCase().includes(q) || item.cat.toLowerCase().includes(q)) {
+      grouped[topCat].push(item);
+    }
+  });
+  const inVault = new Set(state.entries.map(e => e.id));
+  let html = '';
+  Object.keys(grouped).sort().forEach(cat => {
+    if (!grouped[cat].length) return;
+    html += `<div style="padding:5px 8px 2px;font-size:9px;letter-spacing:2px;color:var(--dim);border-bottom:1px solid var(--border);background:var(--bg3)">${cat.toUpperCase()}</div>`;
+    grouped[cat].forEach(item => {
+      const have = inVault.has(item.id);
+      const badgeColor = item.priority === 'CRITICAL' ? 'background:#cc2200;color:#fff' : item.priority === 'HIGH' ? 'background:#cc6600;color:#fff' : item.priority === 'MEDIUM' ? 'background:#997700;color:#ffee00' : 'background:#334433;color:#aaa';
+      html += `<div style="display:flex;align-items:center;gap:6px;padding:5px 8px;border-bottom:1px solid var(--border);font-size:10px">
+        <div style="flex:1;overflow:hidden">
+          <div style="color:${have ? '#4caf50' : '#c8c8c8'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${have ? '✓ ' : ''}${item.title}</div>
+          <div style="color:#666;font-size:9px">${item.cat}</div>
+        </div>
+        <span style="font-size:8px;padding:1px 4px;font-weight:bold;border-radius:1px;flex-shrink:0;${badgeColor}">${item.priority}</span>
+        ${have
+          ? `<span style="font-size:9px;color:#4caf50;flex-shrink:0">IN VAULT</span>`
+          : `<button onclick="downloadCatalogItem(MASTER_CATALOG.find(x=>x.id==='${item.id}'),document.getElementById('catalog-dl-status'))" style="background:var(--bg3);border:1px solid var(--border2);color:#c8c8c8;font-family:var(--mono);font-size:9px;padding:2px 6px;cursor:pointer;flex-shrink:0">⬇ GET</button>`
+        }
+      </div>`;
+    });
+  });
+  list.innerHTML = html || '<div style="color:var(--dim);padding:16px;font-size:10px">No matches</div>';
+}
+
 // ─── BROADCASTCHANNEL MESH SYNC ──────────────────────────────────
 let bc = null;
 
@@ -1671,15 +1814,20 @@ function initBroadcastChannel() {
         state.peers.add(msg.from);
         updatePeerList();
         addLogLine(`PEER JOINED: ${msg.from}`, 'ok');
-        // Reply
-        bcBroadcast({ type: 'HELLO_ACK', from: DEVICE_ID });
-        if (state.autoSync && msg.entries) {
-          mergeEntries(msg.entries, msg.from);
+        // Reply with our own vault so new peer can merge too
+        bcBroadcast({ type: 'HELLO_ACK', from: DEVICE_ID, entries: state.entries, entryCount: state.entries.length });
+        if (msg.entries && msg.entries.length > 0) {
+          const result = mergeEntries(msg.entries, msg.from);
+          if (result.added + result.updated > 0) addLogLine(`AUTO-MERGED ${result.added + result.updated} entries from ${msg.from}`, 'ok');
         }
       } else if (msg.type === 'HELLO_ACK') {
         state.peers.add(msg.from);
         updatePeerList();
         addLogLine(`PEER ACK: ${msg.from}`, 'info');
+        if (msg.entries && msg.entries.length > 0) {
+          const result = mergeEntries(msg.entries, msg.from);
+          if (result.added + result.updated > 0) addLogLine(`AUTO-MERGED ${result.added + result.updated} entries from ${msg.from}`, 'ok');
+        }
       } else if (msg.type === 'VAULT_UPDATED') {
         state.peers.add(msg.from);
         updatePeerList();
@@ -1695,8 +1843,8 @@ function initBroadcastChannel() {
         addLogLine(`PEER LEFT: ${msg.from}`, 'warn');
       }
     };
-    // Announce self
-    bcBroadcast({ type: 'HELLO', from: DEVICE_ID });
+    // Announce self with vault so peers can auto-merge immediately
+    bcBroadcast({ type: 'HELLO', from: DEVICE_ID, entries: state.entries, entryCount: state.entries.length });
     addLogLine(`DEVICE: ${DEVICE_ID} initialized`, 'ok');
     // Say goodbye on unload
     window.addEventListener('beforeunload', () => {
@@ -1960,6 +2108,29 @@ document.getElementById('gen-peer-code-btn').addEventListener('click', genPeerCo
 document.getElementById('apply-peer-code-btn').addEventListener('click', applyPeerCode);
 document.getElementById('copy-peer-code-btn').addEventListener('click', copyPeerCode);
 document.getElementById('auto-sync-sw').addEventListener('click', toggleAutoSync);
+
+// Catalog
+document.getElementById('catalog-search').addEventListener('input', e => renderCatalog(e.target.value));
+document.getElementById('dl-all-critical-btn').addEventListener('click', async () => {
+  const statusEl = document.getElementById('catalog-dl-status');
+  const items = MASTER_CATALOG.filter(i => i.priority === 'CRITICAL' && !state.entries.find(e => e.id === i.id));
+  if (!items.length) { statusEl.textContent = '✓ All CRITICAL items already in vault'; return; }
+  statusEl.textContent = `Downloading ${items.length} CRITICAL items...`;
+  let done = 0;
+  for (const item of items) { await downloadCatalogItem(item, null); done++; statusEl.textContent = `Downloaded ${done}/${items.length}...`; }
+  statusEl.textContent = `✓ Done — ${done} CRITICAL items added`;
+  renderCatalog(document.getElementById('catalog-search').value);
+});
+document.getElementById('dl-all-high-btn').addEventListener('click', async () => {
+  const statusEl = document.getElementById('catalog-dl-status');
+  const items = MASTER_CATALOG.filter(i => (i.priority === 'CRITICAL' || i.priority === 'HIGH') && !state.entries.find(e => e.id === i.id));
+  if (!items.length) { statusEl.textContent = '✓ All CRITICAL/HIGH items already in vault'; return; }
+  statusEl.textContent = `Downloading ${items.length} items...`;
+  let done = 0;
+  for (const item of items) { await downloadCatalogItem(item, null); done++; statusEl.textContent = `Downloaded ${done}/${items.length}...`; }
+  statusEl.textContent = `✓ Done — ${done} items added`;
+  renderCatalog(document.getElementById('catalog-search').value);
+});
 
 window.addEventListener('online', updateNetStatus);
 window.addEventListener('offline', updateNetStatus);
