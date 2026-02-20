@@ -6,35 +6,28 @@
 <title>RESILIENT // Offline Knowledge Vault</title>
 <style>
   :root {
-    --bg:      #0a0c0a;
-    --bg2:     #0e110e;
-    --bg3:     #141814;
-    --border:  #1e2e1e;
-    --border2: #2a3e2a;
-    --green:   #39ff14;
-    --green2:  #22bb00;
-    --green3:  #0e5200;
-    --amber:   #ffb300;
-    --red:     #ff4444;
-    --red-bg:  #3a0000;
-    --orange:  #ff8c00;
-    --yellow:  #ffd700;
-    --blue:    #00d4ff;
-    --dim:     #5a7050;
-    --text:    #d4d4d4;
-    --text2:   #9ab090;
-    --mono:    'Courier New', Courier, monospace;
+    --bg:      #0d1117;
+    --bg2:     #161b22;
+    --bg3:     #21262d;
+    --bg4:     #2d333b;
+    --border:  #30363d;
+    --border2: #3d444d;
+    --green:   #3fb950;
+    --green2:  #238636;
+    --green3:  #1a4a24;
+    --amber:   #e3b341;
+    --red:     #f85149;
+    --red-bg:  #3d1212;
+    --orange:  #d29922;
+    --yellow:  #e3b341;
+    --blue:    #58a6ff;
+    --dim:     #8b949e;
+    --text:    #e6edf3;
+    --text2:   #c9d1d9;
+    --mono:    'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Courier New', monospace;
   }
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--mono); font-size: 13px; overflow: hidden; }
-
-  /* SCANLINE OVERLAY */
-  body::after {
-    content: '';
-    position: fixed; inset: 0;
-    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.04) 2px, rgba(0,0,0,0.04) 4px);
-    pointer-events: none; z-index: 9999;
-  }
 
   /* LAYOUT */
   #app { display: grid; grid-template-rows: 44px 1fr; height: 100vh; }
@@ -42,7 +35,7 @@
 
   /* HEADER */
   #header {
-    background: var(--bg3); border-bottom: 2px solid var(--green3);
+    background: var(--bg3); border-bottom: 2px solid var(--green2);
     display: flex; align-items: center; gap: 14px; padding: 0 14px;
   }
   #header .logo { color: var(--green); font-size: 15px; font-weight: bold; letter-spacing: 4px; text-shadow: 0 0 10px var(--green); }
@@ -393,6 +386,7 @@
     <div class="logo">⬛ RESILIENT</div>
     <div class="tagline">OFFLINE KNOWLEDGE VAULT // v2.0.0</div>
     <div id="net-status" class="online"><div class="dot"></div><span id="net-label">ONLINE</span></div>
+    <div id="backend-status" title="Local backend server (node server.js)" style="font-size:10px;padding:3px 8px;border:1px solid var(--border2);border-radius:2px;cursor:default;color:var(--dim)">⬡ LOCAL: OFF</div>
     <div id="clock">--:--:--</div>
   </div>
 
@@ -444,6 +438,7 @@
       <div id="panel-tabs">
         <div class="p-tab active" data-tab="network">NETWORK</div>
         <div class="p-tab" data-tab="catalog">CATALOG</div>
+        <div class="p-tab" data-tab="wiki">WIKI</div>
         <div class="p-tab" data-tab="sync">SYNC</div>
         <div class="p-tab" data-tab="qr">QR</div>
         <div class="p-tab" data-tab="io">I/O</div>
@@ -613,6 +608,23 @@
         <input type="file" id="import-file" accept=".json">
         <div class="section-hdr" style="margin-top:12px">DANGER ZONE</div>
         <button class="io-btn" id="reset-btn" style="border-color:#3a1010;color:var(--red)"><span class="io-icon">⚠</span>RESET TO FACTORY DATA</button>
+      </div>
+
+      <!-- WIKI TAB -->
+      <div class="panel-body" id="tab-wiki" style="display:none;padding:0">
+        <div style="padding:8px;border-bottom:1px solid var(--border)">
+          <div style="display:flex;gap:6px;margin-bottom:6px">
+            <input type="text" id="wiki-search-input" placeholder="SEARCH WIKIPEDIA..." style="flex:1;background:var(--bg);border:1px solid var(--border2);color:var(--text);font-family:var(--mono);font-size:10px;padding:5px 7px;outline:none;">
+            <button id="wiki-search-btn" class="mesh-btn primary" style="padding:4px 8px;font-size:9px;flex-shrink:0">SEARCH</button>
+          </div>
+          <div id="wiki-status" style="font-size:9px;color:var(--dim);min-height:14px"></div>
+        </div>
+        <div style="padding:6px 8px;border-bottom:1px solid var(--border);font-size:9px;color:var(--dim)">
+          OFFLINE PACKS — <span id="wiki-pack-note" style="color:var(--blue)">connect local backend to download</span>
+        </div>
+        <div id="wiki-packs-list" style="border-bottom:1px solid var(--border)"></div>
+        <div style="padding:5px 8px;font-size:9px;letter-spacing:1px;color:var(--dim);border-bottom:1px solid var(--border)">CACHED ARTICLES (<span id="wiki-cached-count">0</span>)</div>
+        <div id="wiki-results" style="overflow-y:auto;flex:1;font-size:10px;padding:4px 0"></div>
       </div>
 
       <!-- CATALOG TAB -->
@@ -1504,12 +1516,13 @@ function deleteEntry(id) {
 function switchTab(tab) {
   document.querySelectorAll('.p-tab').forEach(t => t.classList.remove('active'));
   document.querySelector(`.p-tab[data-tab="${tab}"]`).classList.add('active');
-  ['network','catalog','sync','qr','io'].forEach(t => {
+  ['network','wiki','catalog','sync','qr','io'].forEach(t => {
     const el = document.getElementById('tab-' + t);
     if (el) el.style.display = t === tab ? 'block' : 'none';
   });
   if (tab === 'qr') updateQrSelect();
   if (tab === 'catalog') renderCatalog(document.getElementById('catalog-search')?.value || '');
+  if (tab === 'wiki') { loadWikiCached(); if (backendConnected) loadWikiPacks(); }
 }
 
 // ─── QR CODE ─────────────────────────────────────────────────────
@@ -1799,6 +1812,201 @@ function renderCatalog(filter = '') {
   });
   list.innerHTML = html || '<div style="color:var(--dim);padding:16px;font-size:10px">No matches</div>';
 }
+
+// ─── BACKEND CONNECTION (localhost:7734) ──────────────────────────
+const BACKEND_URL = 'http://localhost:7734';
+let backendWs = null;
+let backendConnected = false;
+
+function updateBackendStatus(connected) {
+  backendConnected = connected;
+  const el = document.getElementById('backend-status');
+  if (!el) return;
+  if (connected) {
+    el.style.color = 'var(--green)';
+    el.style.borderColor = 'var(--green2)';
+    el.textContent = '⬡ LOCAL: ON';
+  } else {
+    el.style.color = 'var(--dim)';
+    el.style.borderColor = 'var(--border2)';
+    el.textContent = '⬡ LOCAL: OFF';
+  }
+}
+
+function connectBackend() {
+  try {
+    const ws = new WebSocket('ws://localhost:7734');
+    ws.onopen = () => {
+      backendWs = ws;
+      updateBackendStatus(true);
+      addLogLine('Backend server connected', 'ok');
+      // Sync our vault to backend
+      fetch(`${BACKEND_URL}/api/vault/sync`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entries: state.entries })
+      }).catch(() => {});
+      // Load wiki packs
+      loadWikiPacks();
+      loadWikiCached();
+    };
+    ws.onmessage = (evt) => {
+      try {
+        const msg = JSON.parse(evt.data);
+        if (msg.type === 'VAULT_SYNCED' && msg.source) {
+          // Backend synced with a peer — reload vault
+          fetch(`${BACKEND_URL}/api/vault`).then(r => r.json()).then(d => {
+            if (d.entries?.length) {
+              const result = mergeEntries(d.entries, 'backend');
+              if (result.added + result.updated > 0)
+                addLogLine(`Backend merged: +${result.added} new, ${result.updated} updated`, 'ok');
+            }
+          }).catch(() => {});
+        }
+        if (msg.type === 'PEER_DISCOVERED') {
+          state.peers.add(msg.peer.id);
+          updatePeerList();
+          addLogLine(`Peer found (${msg.peer.method}): ${msg.peer.id}`, 'ok');
+        }
+        if (msg.type === 'PACK_PROGRESS') {
+          document.getElementById('wiki-status').textContent =
+            `Downloading ${msg.packId}: ${msg.done}/${msg.total}...`;
+        }
+        if (msg.type === 'PACK_DONE') {
+          document.getElementById('wiki-status').textContent = `✓ ${msg.name} downloaded`;
+          loadWikiCached();
+        }
+      } catch(e) {}
+    };
+    ws.onclose = () => { backendWs = null; updateBackendStatus(false); setTimeout(connectBackend, 5000); };
+    ws.onerror = () => { ws.close(); };
+  } catch(e) { setTimeout(connectBackend, 5000); }
+}
+
+async function loadWikiPacks() {
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/wiki/packs`);
+    const { packs } = await res.json();
+    const el = document.getElementById('wiki-packs-list');
+    if (!el) return;
+    el.innerHTML = packs.map(p => `
+      <div style="display:flex;align-items:center;gap:6px;padding:5px 8px;border-bottom:1px solid var(--border);font-size:10px">
+        <div style="flex:1">
+          <div style="color:var(--text)">${p.name}</div>
+          <div style="color:var(--dim);font-size:9px">${p.downloaded}/${p.total} articles · ~${p.size_mb}MB</div>
+        </div>
+        <div style="width:60px;height:4px;background:var(--bg3);border:1px solid var(--border);flex-shrink:0">
+          <div style="height:100%;background:var(--green);width:${Math.round(p.downloaded/p.total*100)}%"></div>
+        </div>
+        ${p.downloaded < p.total
+          ? `<button onclick="downloadPack('${p.id}')" style="background:var(--bg3);border:1px solid var(--border2);color:var(--text2);font-family:var(--mono);font-size:9px;padding:2px 6px;cursor:pointer;flex-shrink:0">⬇ GET</button>`
+          : `<span style="color:var(--green);font-size:9px">✓ DONE</span>`}
+      </div>`).join('');
+  } catch(e) {}
+}
+
+async function downloadPack(packId) {
+  try {
+    document.getElementById('wiki-status').textContent = `Starting download: ${packId}...`;
+    await fetch(`${BACKEND_URL}/api/wiki/packs/${packId}/download`, { method: 'POST' });
+  } catch(e) { document.getElementById('wiki-status').textContent = 'Backend offline — cannot download'; }
+}
+
+async function loadWikiCached() {
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/wiki/cached`);
+    const { articles, count } = await res.json();
+    document.getElementById('wiki-cached-count').textContent = count;
+    renderWikiCached(articles);
+  } catch(e) {}
+}
+
+function renderWikiCached(articles) {
+  const el = document.getElementById('wiki-results');
+  if (!el) return;
+  if (!articles.length) { el.innerHTML = '<div style="padding:12px 8px;color:var(--dim);font-size:10px">No cached articles yet</div>'; return; }
+  el.innerHTML = articles.map(a => `
+    <div onclick="openWikiArticle('${a.article_id}')" style="padding:5px 10px;border-bottom:1px solid var(--border);cursor:pointer;transition:background 0.1s"
+         onmouseover="this.style.background='var(--bg3)'" onmouseout="this.style.background=''">
+      <div style="color:var(--text);font-size:10px">${a.title || a.article_id}</div>
+      <div style="color:var(--dim);font-size:9px">${a.summary ? a.summary.substring(0,80)+'...' : ''}</div>
+    </div>`).join('');
+}
+
+async function searchWiki(q) {
+  const statusEl = document.getElementById('wiki-status');
+  const resultsEl = document.getElementById('wiki-results');
+  statusEl.textContent = 'Searching...';
+  resultsEl.innerHTML = '';
+
+  if (backendConnected) {
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/wiki/search?q=${encodeURIComponent(q)}&limit=30`);
+      const { results } = await res.json();
+      statusEl.textContent = `${results.length} results (local cache)`;
+      resultsEl.innerHTML = results.length ? results.map(a => `
+        <div onclick="openWikiArticle('${a.article_id}')" style="padding:6px 10px;border-bottom:1px solid var(--border);cursor:pointer"
+             onmouseover="this.style.background='var(--bg3)'" onmouseout="this.style.background=''">
+          <div style="color:var(--text);font-size:10px;font-weight:bold">${a.title}</div>
+          ${a.snippet ? `<div style="color:var(--text2);font-size:9px;margin-top:2px">${a.snippet}</div>` : ''}
+        </div>`).join('')
+        : '<div style="padding:12px 8px;color:var(--dim);font-size:10px">No cached results — try downloading a pack first</div>';
+      return;
+    } catch(e) {}
+  }
+
+  // Fallback: Wikipedia API search
+  try {
+    const res = await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&format=json&origin=*&srlimit=10`);
+    const data = await res.json();
+    const items = data.query?.search || [];
+    statusEl.textContent = `${items.length} results (Wikipedia live)`;
+    resultsEl.innerHTML = items.map(r => `
+      <div onclick="openWikiArticle('${r.title.replace(/ /g,'_')}')" style="padding:6px 10px;border-bottom:1px solid var(--border);cursor:pointer"
+           onmouseover="this.style.background='var(--bg3)'" onmouseout="this.style.background=''">
+        <div style="color:var(--text);font-size:10px;font-weight:bold">${r.title}</div>
+        <div style="color:var(--text2);font-size:9px;margin-top:2px">${r.snippet.replace(/<[^>]+>/g, '').substring(0,100)}...</div>
+      </div>`).join('');
+  } catch(e) { statusEl.textContent = 'Search unavailable (offline)'; }
+}
+
+async function openWikiArticle(articleId) {
+  // Open in file viewer
+  const cleanId = articleId.replace(/ /g,'_');
+  let content = '', title = cleanId;
+
+  if (backendConnected) {
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/wiki/article/${cleanId}`);
+      const data = await res.json();
+      content = data.content || data.summary || '';
+      title = data.title || cleanId;
+    } catch(e) {}
+  }
+
+  if (!content) {
+    // Live fetch from Wikipedia
+    try {
+      const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${cleanId}`);
+      const d = await res.json();
+      content = d.extract || 'Content unavailable';
+      title = d.title || cleanId;
+    } catch(e) { content = 'Unable to load article.'; }
+  }
+
+  // Show in file viewer
+  document.getElementById('viewer-path').innerHTML =
+    `<span style="color:var(--dim)">WIKI</span><span style="color:var(--dim)"> / </span><span style="color:var(--text)">${title}</span>`;
+  document.getElementById('viewer-priority-badge').className = 'NONE';
+  document.getElementById('viewer-meta').innerHTML =
+    `<span class="meta-chip" style="color:var(--blue)">Wikipedia</span><span class="meta-chip">${cleanId}</span>`;
+  const body = document.getElementById('viewer-body');
+  if (body) body.textContent = content;
+  document.getElementById('viewer-empty')?.remove();
+  document.getElementById('viewer-content').style.display = 'block';
+}
+
+// Start backend connection attempt
+connectBackend();
 
 // ─── BROADCASTCHANNEL MESH SYNC ──────────────────────────────────
 let bc = null;
@@ -2108,6 +2316,15 @@ document.getElementById('gen-peer-code-btn').addEventListener('click', genPeerCo
 document.getElementById('apply-peer-code-btn').addEventListener('click', applyPeerCode);
 document.getElementById('copy-peer-code-btn').addEventListener('click', copyPeerCode);
 document.getElementById('auto-sync-sw').addEventListener('click', toggleAutoSync);
+
+// Wiki search
+document.getElementById('wiki-search-btn').addEventListener('click', () => {
+  const q = document.getElementById('wiki-search-input').value.trim();
+  if (q) searchWiki(q);
+});
+document.getElementById('wiki-search-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { const q = e.target.value.trim(); if (q) searchWiki(q); }
+});
 
 // Catalog
 document.getElementById('catalog-search').addEventListener('input', e => renderCatalog(e.target.value));

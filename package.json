@@ -1,0 +1,24 @@
+{
+  "name": "henry-resilient",
+  "version": "2.0.0",
+  "description": "Offline-first survival knowledge vault with mesh networking",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js --dev"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "ws": "^8.16.0",
+    "bonjour-service": "^1.2.1",
+    "better-sqlite3": "^9.4.3",
+    "node-fetch": "^3.3.2",
+    "archiver": "^6.0.1"
+  },
+  "optionalDependencies": {
+    "@abandonware/noble": "^1.9.2-15"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
